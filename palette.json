@@ -1,4 +1,6 @@
 {
+    "name": "granite",
+    "variants": ["dark"],
     "palette": {
         "dark": {
             "bg": "base",
