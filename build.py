@@ -194,10 +194,18 @@ def export_ghostty(palette: dict, term_colors: dict) -> str:
 
     result.append("background = {}".format(palette[term_colors["bg"]]["hex"]))
     result.append("foreground = {}".format(palette[term_colors["fg"]]["hex"]))
-    result.append("cursor-color = {}".format(palette[term_colors["cursor_bg"]]["hex"]))
-    result.append("cursor-text = {}".format(palette[term_colors["cursor_fg"]]["hex"]))
-    result.append("selection-background = {}".format(palette[term_colors["selection_bg"]]["hex"]))
-    result.append("selection-foreground = {}".format(palette[term_colors["selection_fg"]]["hex"]))
+    result.append(
+        "cursor-color = {}".format(palette[term_colors["cursor_bg"]]["hex"])
+    )
+    result.append(
+        "cursor-text = {}".format(palette[term_colors["cursor_fg"]]["hex"])
+    )
+    result.append("selection-background = {}".format(
+        palette[term_colors["selection_bg"]]["hex"]
+    ))
+    result.append("selection-foreground = {}".format(
+        palette[term_colors["selection_fg"]]["hex"]
+    ))
 
     for i, name in enumerate(ANSI_NAMES):
         result.append("palette = {}={}".format(i, palette[name]["hex"]))
@@ -209,6 +217,7 @@ def write_output(path: Path, data: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", encoding="utf-8", newline="\n") as file:
         file.write(data)
+
 
 def build(src: dict) -> None:
     print(src)
@@ -229,7 +238,8 @@ def build(src: dict) -> None:
     out_dir = Path(OUTPUT_DIR)
     for variant, palette in result.items():
         ghostty = export_ghostty(palette, src["terminal"])
-        write_output(out_dir / "ghostty" / "{}-{}".format(src["name"], variant), ghostty)
+        write_output(out_dir / "ghostty" /
+                     "{}-{}".format(src["name"], variant), ghostty)
 
 
 def main() -> None:
