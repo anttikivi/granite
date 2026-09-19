@@ -10,6 +10,26 @@ from pathlib import Path
 from typing import NamedTuple
 
 SOURCE_FILE = "palette.json"
+OUTPUT_DIR = "out"
+
+ANSI_NAMES = (
+    "black",
+    "red",
+    "green",
+    "yellow",
+    "blue",
+    "magenta",
+    "cyan",
+    "white",
+    "bright_black",
+    "bright_red",
+    "bright_green",
+    "bright_yellow",
+    "bright_blue",
+    "bright_magenta",
+    "bright_cyan",
+    "bright_white"
+)
 
 
 class OKLCH(NamedTuple):
@@ -40,7 +60,8 @@ def oklch_to_oklab(value: OKLCH) -> Oklab:
     if not isinstance(value, (list, tuple)) or len(value) != 3:
         raise ValueError("OKLCH color must contain three numbers")
 
-    if any(type(x) not in (int, float) for x in value):
+    if any(isinstance(x, bool) or not isinstance(x, (int, float))
+           for x in value):
         raise ValueError("OKLCH color components must be numbers")
 
     if not all(math.isfinite(x) for x in value):
@@ -167,8 +188,32 @@ def compile_palette(palette: dict) -> dict:
     return result
 
 
+def export_ghostty(palette: dict, term_colors: dict) -> str:
+    """Export one, given variant of the color theme as a Ghostty theme."""
+    result = []
+
+    result.append("background = {}".format(palette[term_colors["bg"]]["hex"]))
+    result.append("foreground = {}".format(palette[term_colors["fg"]]["hex"]))
+    result.append("cursor-color = {}".format(palette[term_colors["cursor_bg"]]["hex"]))
+    result.append("cursor-text = {}".format(palette[term_colors["cursor_fg"]]["hex"]))
+    result.append("selection-background = {}".format(palette[term_colors["selection_bg"]]["hex"]))
+    result.append("selection-foreground = {}".format(palette[term_colors["selection_fg"]]["hex"]))
+
+    for i, name in enumerate(ANSI_NAMES):
+        result.append("palette = {}={}".format(i, palette[name]["hex"]))
+
+    return "\n".join(result) + "\n"
+
+
+def write_output(path: Path, data: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", encoding="utf-8", newline="\n") as file:
+        file.write(data)
+
 def build(src: dict) -> None:
     print(src)
+
+    result = {}
 
     variants = src["variants"]
     for variant in variants:
@@ -177,13 +222,19 @@ def build(src: dict) -> None:
         print("palette:")
         print(palette)
 
+        result[variant] = palette
+
+    print(result)
+
+    out_dir = Path(OUTPUT_DIR)
+    for variant, palette in result.items():
+        ghostty = export_ghostty(palette, src["terminal"])
+        write_output(out_dir / "ghostty" / "{}-{}".format(src["name"], variant), ghostty)
+
 
 def main() -> None:
-    # try:
     src = json.loads(Path(SOURCE_FILE).read_text(encoding="utf-8"))
     build(src)
-    # except(OSError, ValueError) as error:
-    #     sys.exit(f"error: {error}\n")
 
 
 if __name__ == "__main__":

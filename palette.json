@@ -8,6 +8,8 @@
             "bg_hint": "bright_black",
 
             "base": [0.11, 0.011, 268.1],
+            "gray": [0.72, 0.005, 197.08],
+            "bright_gray": [0.5, 0.004, 197.06],
 
             "black": [0.25, 0.011, 268.1],
             "red": [0.62, 0.122, 18.91],
@@ -27,5 +29,13 @@
             "bright_cyan": [0.8, 0.07, 200.21],
             "bright_white": [0.95, 0.01, 281.1]
         }
+    },
+    "terminal": {
+        "bg": "bg",
+        "fg": "fg",
+        "cursor_bg": "fg",
+        "cursor_fg": "bg",
+        "selection_bg": "bright_gray",
+        "selection_fg": "gray"
     }
 }
