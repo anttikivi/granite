@@ -120,6 +120,12 @@ def srgb_encode(value: float) -> float:
     return 1.055 * value ** (1.0 / 2.4) - 0.055
 
 
+def srgb_decode(value: float) -> float:
+    if value <= 0.04045:
+        return value / 12.92
+    return ((value + 0.055) / 1.055) ** 2.4
+
+
 def oklab_to_rgb(value: Oklab) -> RGB8:
     # TODO: Assert that these are valid, too.
     l, a, b = value
@@ -146,6 +152,39 @@ def oklab_to_rgb(value: Oklab) -> RGB8:
                 for x in rgb))
 
 
+def rgb_to_oklab(value: RGB8) -> Oklab:
+    r, g, b = (srgb_decode(x / 255.0) for x in value)
+
+    l = 0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b
+    m = 0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b
+    s = 0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b
+
+    l, m, s = (x ** (1.0 / 3.0) for x in (l, m, s))
+
+    return (
+        0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
+        1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+        0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s,
+    )
+
+
+def palette_256color() -> Mapping[int, tuple[int, int, int]]:
+    result = {}
+    levels = (0, 95, 135, 175, 215, 255)
+
+    for r in range(6):
+        for g in range(6):
+            for b in range(6):
+                index = 16 + 36 * r + 6 * g + b
+                result[index] = levels[r], levels[g], levels[b]
+
+    for i in range(24):
+        gray = 8 + 10 * i
+        result[232 + i] = gray, gray, gray
+
+    return result
+
+
 def rgb_as_hex(value: RGB8) -> str:
     return "#{:02x}{:02x}{:02x}".format(*value)
 
@@ -160,12 +199,18 @@ def resolve_name(palette: dict, name: str) -> str:
         current = palette[current]
     if current not in palette:
         raise KeyError(
-            f"unknown color target {current!r} referenced by {name!r}")
+            f"unknown color target {current!r} referenced by {name!r}"
+        )
     return current
 
 
 def compile_palette(palette: dict) -> dict:
     result = {}
+    palette256 = palette_256color()
+    color256_search_entries = tuple(
+        (index, rgb_to_oklab(rgb))
+        for index, rgb in sorted(palette256.items())
+    )
 
     for name, value in palette.items():
         if isinstance(value, str):
@@ -182,12 +227,17 @@ def compile_palette(palette: dict) -> dict:
 
         lab = oklch_to_oklab(spec["oklch"])
         rgb = oklab_to_rgb(lab)
+        nearest256 = min(
+            color256_search_entries,
+            key=lambda entry: sum((x - y) ** 2 for x, y in zip(lab, entry[1]))
+        )[0]
 
         result[name] = {
             "oklch": OKLCH(*list(spec["oklch"])),
             "oklab": Oklab(*list(lab)),
             "rgb": RGB8(*list(rgb)),
             "hex": rgb_as_hex(rgb),
+            "indexed256": spec.get("indexed256", nearest256),
         }
 
     for name, value in palette.items():
@@ -280,7 +330,7 @@ def default_highlights() -> Mapping[str, Highlight]:
     hl("CursorColumn", bg="black")
     hl("CursorLine", bg="black")
     hl("CursorLineNr", link="LineNr")
-    hl("FoldColumn",  link="SignColumn")
+    hl("FoldColumn", link="SignColumn")
     hl("Folded", "black", "fg_hint")
     hl("LineNr", "fg_hint", "bg", inherit_bg=True)
     hl("LineNrAbove", link="LineNr")
@@ -341,11 +391,77 @@ def write_output(path: Path, data: str) -> None:
         file.write(data)
 
 
+def write_vim(
+    path: Path,
+    src: dict,
+    palettes: dict,
+    highlight_groups: Mapping[str, Mapping[str, Highlight]],
+) -> None:
+    for variant, palette in palettes.items():
+        groups = highlight_groups[variant]
+        lines = []
+        lines.append("\" This is a generated file. Do not edit manually.")
+        lines.append("")
+        lines.append(
+            f"let s:transparent = get(g:, '{src['name']}_transparent', 0)")
+        lines.append("")
+        # TODO: More sophistication might be required if there are more
+        # variants.
+        lines.append(f"set background={variant}")
+        lines.append("")
+        lines.append("highlight clear")
+        lines.append("")
+        lines.append("if exists('syntax_on')")
+        lines.append("  syntax reset")
+        lines.append("endif")
+        lines.append("")
+        lines.append(f"let g:colors_name = '{src['name']}-{variant}'")
+        lines.append("")
+
+        for group, hl in groups.items():
+            if hl.link is not None:
+                lines.append(f"highlight! link {group} {hl.link}")
+            else:
+                line = []
+                line.append("highlight")
+                line.append(group)
+                if hl.attrs:
+                    line.append(f"term={','.join(hl.attrs)}")
+                    line.append(f"cterm={','.join(hl.attrs)}")
+                if hl.fg:
+                    line.append("ctermfg={}".format(
+                        palette[hl.fg]["indexed256"]))
+                if hl.bg:
+                    line.append("ctermbg={}".format(
+                        palette[hl.bg]["indexed256"]))
+                if hl.fg:
+                    line.append("guifg={}".format(palette[hl.fg]["hex"]))
+                if hl.bg:
+                    line.append("guibg={}".format(palette[hl.bg]["hex"]))
+                lines.append(" ".join(line))
+
+        lines.append("")
+        lines.append("if s:transparent")
+
+        for group, hl in groups.items():
+            if hl.inherit_bg:
+                lines.append(f"  highlight {group} ctermbg=NONE guibg=NONE")
+
+        lines.append("endif")
+        lines.append("")
+        lines.append("unlet s:transparent")
+
+        write_output(
+            path / "colors" / "{}-{}.vim".format(src["name"], variant),
+            "\n".join(lines) + "\n"
+        )
+
+
 def build(src: dict) -> None:
     print(src)
 
-    colors = {}
-    highlights = {}
+    palettes = {}
+    highlight_groups = {}
 
     variants = src["variants"]
     for variant in variants:
@@ -354,16 +470,18 @@ def build(src: dict) -> None:
         print("palette:")
         print(palette)
 
-        colors[variant] = palette
-        highlights[variant] = default_highlights()
+        palettes[variant] = palette
+        highlight_groups[variant] = default_highlights()
 
-    print(colors)
+    print(palettes)
 
     out_dir = Path(OUTPUT_DIR)
-    for variant, palette in colors.items():
+    for variant, palette in palettes.items():
         ghostty = export_ghostty(palette, src["terminal"])
         write_output(out_dir / "ghostty" /
                      "{}-{}".format(src["name"], variant), ghostty)
+
+    write_vim(out_dir / "vim", src, palettes, highlight_groups)
 
 
 def main() -> None:
