@@ -6,6 +6,7 @@
 
 import json
 import math
+import subprocess
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import NamedTuple
@@ -31,6 +32,25 @@ ANSI_NAMES = (
     "bright_cyan",
     "bright_white"
 )
+
+TERMINAL_PROFILE_COLOR_NAMES = {
+    "black": "ANSIBlackColor",
+    "red": "ANSIRedColor",
+    "green": "ANSIGreenColor",
+    "yellow": "ANSIYellowColor",
+    "blue": "ANSIBlueColor",
+    "magenta": "ANSIMagentaColor",
+    "cyan": "ANSICyanColor",
+    "white": "ANSIWhiteColor",
+    "bright_black": "ANSIBrightBlackColor",
+    "bright_red": "ANSIBrightRedColor",
+    "bright_green": "ANSIBrightGreenColor",
+    "bright_yellow": "ANSIBrightYellowColor",
+    "bright_blue": "ANSIBrightBlueColor",
+    "bright_magenta": "ANSIBrightMagentaColor",
+    "bright_cyan": "ANSIBrightCyanColor",
+    "bright_white": "ANSIBrightWhiteColor",
+}
 
 
 class OKLCH(NamedTuple):
@@ -273,6 +293,41 @@ def export_ghostty(palette: dict, term_colors: dict) -> str:
     return "\n".join(result) + "\n"
 
 
+def terminal_profile_color(value: dict) -> dict[str, float]:
+    c = value["rgb"]
+    return {
+        "r": c.r / 255,
+        "g": c.g / 255,
+        "b": c.b / 255,
+    }
+
+
+def export_terminal_profile(path: Path, name: str, palette: dict, term_colors: dict) -> None:
+    colors = {
+        "BackgroundColor": terminal_profile_color(palette[term_colors["bg"]]),
+        "TextColor": terminal_profile_color(palette[term_colors["fg"]]),
+        "TextBoldColor": terminal_profile_color(palette[term_colors["fg"]]),
+        "CursorColor": terminal_profile_color(palette[term_colors["cursor_bg"]]),
+        "SelectionColor": terminal_profile_color(palette[term_colors["selection_bg"]]),
+    }
+
+    for color_name, profile_key in TERMINAL_PROFILE_COLOR_NAMES.items():
+        colors[profile_key] = terminal_profile_color(palette[color_name])
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+
+    subprocess.run(
+        ["xcrun", "swift", "terminal-profile.swift"],
+        input=json.dumps({
+            "name": name,
+            "output": str(path),
+            "colors": colors,
+        }),
+        encoding="utf-8",
+        check=True,
+    )
+
+
 def default_highlights() -> Mapping[str, Highlight]:
     """Export the highlights for the given variant of the color scheme."""
     result = {}
@@ -358,7 +413,7 @@ def default_highlights() -> Mapping[str, Highlight]:
     # Syntax highlighting
     # :help group-name
 
-    hl("Comment", "bg_hint", attrs=("italic",))
+    hl("Comment", "bright_gray", attrs=("italic",))
 
     hl("Constant", "blue")
     hl("String", "green")
@@ -477,9 +532,10 @@ def build(src: dict) -> None:
 
     out_dir = Path(OUTPUT_DIR)
     for variant, palette in palettes.items():
+        name = f"{src['name']}-{variant}"
         ghostty = export_ghostty(palette, src["terminal"])
-        write_output(out_dir / "ghostty" /
-                     "{}-{}".format(src["name"], variant), ghostty)
+        write_output(out_dir / "ghostty" / name, ghostty)
+        export_terminal_profile(out_dir / "Terminal.app" / f"{name}.terminal", name, palette, src["terminal"])
 
     write_vim(out_dir / "vim", src, palettes, highlight_groups)
 
