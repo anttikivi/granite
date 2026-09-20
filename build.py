@@ -6,6 +6,7 @@
 
 import json
 import math
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import NamedTuple
 
@@ -54,6 +55,15 @@ class RGB8(NamedTuple):
     r: float
     g: float
     b: float
+
+
+class Highlight(NamedTuple):
+    name: str
+    link: str | None = None
+    fg: str | None = None
+    bg: str | None = None
+    attrs: Sequence[str] = ()
+    inherit_bg: bool = False
 
 
 def oklch_to_oklab(value: OKLCH) -> Oklab:
@@ -213,6 +223,118 @@ def export_ghostty(palette: dict, term_colors: dict) -> str:
     return "\n".join(result) + "\n"
 
 
+def default_highlights() -> Mapping[str, Highlight]:
+    """Export the highlights for the given variant of the color scheme."""
+    result = {}
+
+    def hl(
+        name: str,
+        fg: str | None = None,
+        bg: str | None = None,
+        attrs: Sequence[str] = (),
+        inherit_bg: bool = False,
+        link: None | str = None,
+    ):
+        result[name] = Highlight(
+            name,
+            link,
+            fg,
+            bg,
+            list(attrs),
+            inherit_bg,
+        )
+
+    # :help highlight-groups
+
+    hl("Normal", "fg", "bg", inherit_bg=True)
+    hl("NonText", "bg_hint", inherit_bg=True)
+    hl("EndOfBuffer", link="NonText")
+
+    hl("Directory", "fg")
+    hl("ErrorMsg", "red")
+    hl("ModeMsg", "fg_hint")
+    hl("MoreMsg", "fg_hint")
+    hl("Question", "green")
+    hl("SpecialKey", link="NonText")
+    hl("Title", attrs=("bold",))
+    hl("WarningMsg", "yellow")
+
+    hl("Pmenu", "fg", "black")
+    hl("PmenuSel", "black", "bright_gray")
+    hl("PmenuSbar", bg="bg_hint")
+    hl("PmenuThumb", bg="fg")
+    hl("WildMenu", link="PmenuSel")
+
+    hl("Cursor", "bg", "fg")
+    hl("lCursor", "bg", "fg")
+    hl("CursorIM", link="Cursor")
+    hl("IncSearch", "black", "gray")
+    hl("MatchParen", bg="bg_hint", attrs=("bold",))
+    hl("QuickFixLine", link="Search")
+    hl("Search", "base", "yellow")
+    hl("Visual", bg="bg_hint")
+    hl("VisualNOS", link="Visual")
+
+    hl("ColorColumn", bg="black")
+    hl("Conceal", fg="gray")
+    hl("CursorColumn", bg="black")
+    hl("CursorLine", bg="black")
+    hl("CursorLineNr", link="LineNr")
+    hl("FoldColumn",  link="SignColumn")
+    hl("Folded", "black", "fg_hint")
+    hl("LineNr", "fg_hint", "bg", inherit_bg=True)
+    hl("LineNrAbove", link="LineNr")
+    hl("LineNrBelow", link="LineNr")
+    hl("SignColumn", "fg_hint", "bg", inherit_bg=True)
+    hl("StatusLine", bg="bg_hint")
+    hl("StatusLineNC", "fg_hint", "bg")
+    hl("StatusLineTerm", link="StatusLine")
+    hl("StatusLineTermNC", link="StatusLineNC")
+    hl("TabLine", "fg_hint", "bg_hint")
+    hl("TabLineFill", link="TabLine")
+    hl("TabLineSel", "fg", "bright_black", ("bold",))
+    hl("VertSplit", bg="bright_black")
+
+    hl("DiffAdd", "green")
+    hl("DiffChange", "yellow")
+    hl("DiffDelete", "red")
+    hl("DiffText", "black", "blue", ("bold",))
+
+    hl("SpellBad", "red", attrs=("underline",))
+    hl("SpellCap", "yellow", attrs=("underline",))
+    hl("SpellLocal", "cyan", attrs=("underline",))
+    hl("SpellRare", "magenta", attrs=("underline",))
+
+    # Syntax highlighting
+    # :help group-name
+
+    hl("Comment", "bg_hint", attrs=("italic",))
+
+    hl("Constant", "blue")
+    hl("String", "green")
+
+    hl("Identifier", link="Normal")
+
+    # hl("Statement", link="Normal")
+    hl("Statement", "fg_hint")
+
+    hl("PreProc", "fg_hint")
+
+    hl("Type", "yellow")
+
+    hl("Special", "fg_hint")
+
+    hl("Underlined", attrs=("underline",))
+
+    hl("Ignore", "bg_hint")
+
+    hl("Error", "base", "red")
+
+    hl("Todo", "base", "yellow")
+
+    return result
+
+
 def write_output(path: Path, data: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", encoding="utf-8", newline="\n") as file:
@@ -222,7 +344,8 @@ def write_output(path: Path, data: str) -> None:
 def build(src: dict) -> None:
     print(src)
 
-    result = {}
+    colors = {}
+    highlights = {}
 
     variants = src["variants"]
     for variant in variants:
@@ -231,12 +354,13 @@ def build(src: dict) -> None:
         print("palette:")
         print(palette)
 
-        result[variant] = palette
+        colors[variant] = palette
+        highlights[variant] = default_highlights()
 
-    print(result)
+    print(colors)
 
     out_dir = Path(OUTPUT_DIR)
-    for variant, palette in result.items():
+    for variant, palette in colors.items():
         ghostty = export_ghostty(palette, src["terminal"])
         write_output(out_dir / "ghostty" /
                      "{}-{}".format(src["name"], variant), ghostty)

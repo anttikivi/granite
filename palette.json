@@ -4,8 +4,9 @@
     "palette": {
         "dark": {
             "bg": "base",
-            "fg": "bright_white",
             "bg_hint": "bright_black",
+            "fg": "bright_white",
+            "fg_hint": "white",
 
             "base": [0.11, 0.011, 268.1],
             "gray": [0.72, 0.005, 197.08],
