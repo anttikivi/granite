@@ -273,16 +273,22 @@ def export_alacritty(palette: dict, term_colors: dict) -> str:
     result = []
 
     result.append("[colors.primary]")
-    result.append("background = \"{}\"".format(palette[term_colors["bg"]]["hex"]))
-    result.append("foreground = \"{}\"".format(palette[term_colors["fg"]]["hex"]))
+    result.append("background = \"{}\"".format(
+        palette[term_colors["bg"]]["hex"]))
+    result.append("foreground = \"{}\"".format(
+        palette[term_colors["fg"]]["hex"]))
     result.append("")
     result.append("[colors.cursor]")
-    result.append("text = \"{}\"".format(palette[term_colors["cursor_fg"]]["hex"]))
-    result.append("cursor = \"{}\"".format(palette[term_colors["cursor_bg"]]["hex"]))
+    result.append("text = \"{}\"".format(
+        palette[term_colors["cursor_fg"]]["hex"]))
+    result.append("cursor = \"{}\"".format(
+        palette[term_colors["cursor_bg"]]["hex"]))
     result.append("")
     result.append("[colors.selection]")
-    result.append("text = \"{}\"".format(palette[term_colors["selection_fg"]]["hex"]))
-    result.append("background = \"{}\"".format(palette[term_colors["selection_bg"]]["hex"]))
+    result.append("text = \"{}\"".format(
+        palette[term_colors["selection_fg"]]["hex"]))
+    result.append("background = \"{}\"".format(
+        palette[term_colors["selection_bg"]]["hex"]))
     result.append("")
     result.append("[colors.normal]")
 
@@ -295,7 +301,10 @@ def export_alacritty(palette: dict, term_colors: dict) -> str:
 
     for i in range(8):
         name = ANSI_NAMES[i]
-        result.append("{} = \"{}\"".format(name, palette[f"bright_{name}"]["hex"]))
+        result.append(
+            "{} = \"{}\"".format(
+                name,
+                palette[f"bright_{name}"]["hex"]))
 
     return "\n".join(result) + "\n"
 
@@ -334,7 +343,11 @@ def terminal_profile_color(value: dict) -> dict[str, float]:
     }
 
 
-def export_terminal_profile(path: Path, name: str, palette: dict, term_colors: dict) -> None:
+def export_terminal_profile(
+        path: Path,
+        name: str,
+        palette: dict,
+        term_colors: dict) -> None:
     colors = {
         "BackgroundColor": terminal_profile_color(palette[term_colors["bg"]]),
         "TextColor": terminal_profile_color(palette[term_colors["fg"]]),
@@ -533,7 +546,8 @@ def write_vim(
         lines.append("if !empty($STY)")
         for group, hl in groups.items():
             if hl.link is None and "italic" in hl.attrs:
-                attrs = ",".join(attr for attr in hl.attrs if attr != "italic") or "NONE"
+                attrs = ",".join(
+                    attr for attr in hl.attrs if attr != "italic") or "NONE"
                 lines.append(f"  highlight {group} term={attrs} cterm={attrs}")
         lines.append("endif")
 
@@ -579,7 +593,13 @@ def build(src: dict) -> None:
         write_output(out_dir / "alacritty" / f"{name}.toml", alacritty)
         ghostty = export_ghostty(palette, src["terminal"])
         write_output(out_dir / "ghostty" / name, ghostty)
-        export_terminal_profile(out_dir / "terminal-app" / f"{name}.terminal", name, palette, src["terminal"])
+        export_terminal_profile(
+            out_dir /
+            "terminal-app" /
+            f"{name}.terminal",
+            name,
+            palette,
+            src["terminal"])
 
     write_vim(out_dir / "vim", src, palettes, highlight_groups)
 
