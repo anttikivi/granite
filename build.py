@@ -513,8 +513,10 @@ def write_vim(
                 line.append("highlight")
                 line.append(group)
                 if hl.attrs:
-                    line.append(f"term={','.join(hl.attrs)}")
-                    line.append(f"cterm={','.join(hl.attrs)}")
+                    attrs = ",".join(hl.attrs) or "NONE"
+                    line.append(f"term={attrs}")
+                    line.append(f"cterm={attrs}")
+                    line.append(f"gui={attrs}")
                 if hl.fg:
                     line.append("ctermfg={}".format(
                         palette[hl.fg]["indexed256"]))
@@ -526,6 +528,14 @@ def write_vim(
                 if hl.bg:
                     line.append("guibg={}".format(palette[hl.bg]["hex"]))
                 lines.append(" ".join(line))
+
+        lines.append("")
+        lines.append("if !empty($STY)")
+        for group, hl in groups.items():
+            if hl.link is None and "italic" in hl.attrs:
+                attrs = ",".join(attr for attr in hl.attrs if attr != "italic") or "NONE"
+                lines.append(f"  highlight {group} term={attrs} cterm={attrs}")
+        lines.append("endif")
 
         lines.append("")
         lines.append("if s:transparent")
