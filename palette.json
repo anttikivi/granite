@@ -38,5 +38,18 @@
         "cursor_fg": "bg",
         "selection_bg": "bright_gray",
         "selection_fg": "gray"
+    },
+    "vim": {
+        "dark": {
+            "cterm_overrides": {
+                "Comment": {
+                    "fg": {
+                        "lightness_offset": 0.08,
+                        "background": "bg",
+                        "min_lightness_gap": 0.38
+                    }
+                }
+            }
+        }
     }
 }

@@ -205,6 +205,11 @@ def palette_256color() -> Mapping[int, tuple[int, int, int]]:
     return result
 
 
+COLOR256_SEARCH_ENTRIES = tuple(
+    (i, rgb_to_oklab(rgb)) for i, rgb in sorted(palette_256color().items())
+)
+
+
 def rgb_as_hex(value: RGB8) -> str:
     return "#{:02x}{:02x}{:02x}".format(*value)
 
@@ -224,13 +229,15 @@ def resolve_name(palette: dict, name: str) -> str:
     return current
 
 
+def nearest_indexed256(value: Oklab) -> int:
+    return min(
+        COLOR256_SEARCH_ENTRIES,
+        key=lambda entry: sum((x - y) ** 2 for x, y in zip(value, entry[1]))
+    )[0]
+
+
 def compile_palette(palette: dict) -> dict:
     result = {}
-    palette256 = palette_256color()
-    color256_search_entries = tuple(
-        (index, rgb_to_oklab(rgb))
-        for index, rgb in sorted(palette256.items())
-    )
 
     for name, value in palette.items():
         if isinstance(value, str):
@@ -247,10 +254,7 @@ def compile_palette(palette: dict) -> dict:
 
         lab = oklch_to_oklab(spec["oklch"])
         rgb = oklab_to_rgb(lab)
-        nearest256 = min(
-            color256_search_entries,
-            key=lambda entry: sum((x - y) ** 2 for x, y in zip(lab, entry[1]))
-        )[0]
+        nearest256 = nearest_indexed256(lab)
 
         result[name] = {
             "oklch": OKLCH(*list(spec["oklch"])),
@@ -491,6 +495,73 @@ def write_output(path: Path, data: str) -> None:
         file.write(data)
 
 
+def vim_indexed_color(
+        palette: dict,
+        color_name: str | None,
+        override: Mapping | None = None) -> str:
+    if color_name is None:
+        if override is not None:
+            raise ValueError("cannot adjust unspecified color")
+        return "NONE"
+
+    color = palette[color_name]
+
+    if override is None:
+        return str(color["indexed256"])
+
+    allowed = {
+        "lightness_offset",
+        "chroma_offset",
+        "hue_offset",
+        "background",
+        "min_lightness_gap",
+    }
+    unknown = set(override) - allowed
+    if unknown:
+        raise ValueError(f"unknown Vim color override fields: {unknown}")
+
+    def number(key: str, default: float) -> float:
+        value = override.get(key, default)
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or not math.isfinite(value)
+        ):
+            raise ValueError(f"{key} must be a finite number")
+
+        return float(value)
+
+    source = color["oklch"]
+    lightness = source.l + number("lightness_offset", 0.0)
+    chroma = source.c + number("chroma_offset", 0.0)
+    hue = source.h + number("hue_offset", 0.0)
+
+    if "min_lightness_gap" in override:
+        gap = number("min_lightness_gap", 0.0)
+        if not 0.0 <= gap <= 1.0:
+            raise ValueError("min_lightness_gap must be between 0 and 1")
+
+        background_name = override.get("background", "bg")
+        if not isinstance(background_name, str):
+            raise ValueError("background must be a palette color name")
+
+        background = palette[background_name]["oklch"]
+        lightness = max(lightness, background.l + gap)
+    elif "background" in override:
+        raise ValueError("background requires min_lightness_gap")
+
+    adjusted = OKLCH(
+        min(1.0, max(0.0, lightness)),
+        max(0.0, chroma),
+        hue % 360.0,
+    )
+
+    lab = oklch_to_oklab(adjusted)
+    rgb = oklab_to_rgb(lab)
+
+    return str(nearest_indexed256(rgb_to_oklab(rgb)))
+
+
 def write_vim(
     path: Path,
     src: dict,
@@ -499,6 +570,17 @@ def write_vim(
 ) -> None:
     for variant, palette in palettes.items():
         groups = highlight_groups[variant]
+
+        overrides = (
+            src.get("vim", {})
+            .get(variant, {})
+            .get("cterm_overrides", {})
+        )
+
+        unknown_groups = set(overrides) - set(groups)
+        if unknown_groups:
+            raise ValueError(f"unknown highlight overrides: {unknown_groups}")
+
         lines = []
         lines.append("\" This is a generated file. Do not edit manually.")
         lines.append("")
@@ -522,24 +604,30 @@ def write_vim(
             if hl.link is not None:
                 lines.append(f"highlight! link {group} {hl.link}")
             else:
-                line = []
-                line.append("highlight")
-                line.append(group)
-                if hl.attrs:
-                    attrs = ",".join(hl.attrs) or "NONE"
-                    line.append(f"term={attrs}")
-                    line.append(f"cterm={attrs}")
-                    line.append(f"gui={attrs}")
-                if hl.fg:
-                    line.append("ctermfg={}".format(
-                        palette[hl.fg]["indexed256"]))
-                if hl.bg:
-                    line.append("ctermbg={}".format(
-                        palette[hl.bg]["indexed256"]))
-                if hl.fg:
-                    line.append("guifg={}".format(palette[hl.fg]["hex"]))
-                if hl.bg:
-                    line.append("guibg={}".format(palette[hl.bg]["hex"]))
+                override = overrides.get(group, {})
+
+                unknown_fields = set(override) - {"fg", "bg"}
+                if unknown_fields:
+                    raise ValueError(
+                        f"unknown fields for {group}: {unknown_fields}")
+
+                attrs = ",".join(hl.attrs) or "NONE"
+                ctermfg = vim_indexed_color(palette, hl.fg, override.get("fg"))
+                ctermbg = vim_indexed_color(palette, hl.bg, override.get("bg"))
+                guifg = palette[hl.fg]["hex"] if hl.fg else "NONE"
+                guibg = palette[hl.bg]["hex"] if hl.bg else "NONE"
+
+                line = [
+                    "highlight",
+                    group,
+                    f"term={attrs}",
+                    f"cterm={attrs}",
+                    f"gui={attrs}",
+                    f"ctermfg={ctermfg}",
+                    f"ctermbg={ctermbg}",
+                    f"guifg={guifg}",
+                    f"guibg={guibg}",
+                ]
                 lines.append(" ".join(line))
 
         lines.append("")
