@@ -268,6 +268,38 @@ def compile_palette(palette: dict) -> dict:
     return result
 
 
+def export_alacritty(palette: dict, term_colors: dict) -> str:
+    """Export one, given variant of the color theme as an Alacritty theme."""
+    result = []
+
+    result.append("[colors.primary]")
+    result.append("background = \"{}\"".format(palette[term_colors["bg"]]["hex"]))
+    result.append("foreground = \"{}\"".format(palette[term_colors["fg"]]["hex"]))
+    result.append("")
+    result.append("[colors.cursor]")
+    result.append("text = \"{}\"".format(palette[term_colors["cursor_fg"]]["hex"]))
+    result.append("cursor = \"{}\"".format(palette[term_colors["cursor_bg"]]["hex"]))
+    result.append("")
+    result.append("[colors.selection]")
+    result.append("text = \"{}\"".format(palette[term_colors["selection_fg"]]["hex"]))
+    result.append("background = \"{}\"".format(palette[term_colors["selection_bg"]]["hex"]))
+    result.append("")
+    result.append("[colors.normal]")
+
+    for i in range(8):
+        name = ANSI_NAMES[i]
+        result.append("{} = \"{}\"".format(name, palette[name]["hex"]))
+
+    result.append("")
+    result.append("[colors.bright]")
+
+    for i in range(8):
+        name = ANSI_NAMES[i]
+        result.append("{} = \"{}\"".format(name, palette[f"bright_{name}"]["hex"]))
+
+    return "\n".join(result) + "\n"
+
+
 def export_ghostty(palette: dict, term_colors: dict) -> str:
     """Export one, given variant of the color theme as a Ghostty theme."""
     result = []
@@ -533,9 +565,11 @@ def build(src: dict) -> None:
     out_dir = Path(OUTPUT_DIR)
     for variant, palette in palettes.items():
         name = f"{src['name']}-{variant}"
+        alacritty = export_alacritty(palette, src["terminal"])
+        write_output(out_dir / "alacritty" / f"{name}.toml", alacritty)
         ghostty = export_ghostty(palette, src["terminal"])
         write_output(out_dir / "ghostty" / name, ghostty)
-        export_terminal_profile(out_dir / "Terminal.app" / f"{name}.terminal", name, palette, src["terminal"])
+        export_terminal_profile(out_dir / "terminal-app" / f"{name}.terminal", name, palette, src["terminal"])
 
     write_vim(out_dir / "vim", src, palettes, highlight_groups)
 
