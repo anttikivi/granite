@@ -17,7 +17,7 @@ struct RGB: Decodable {
 
 func terminalColor(_ rgb: RGB) throws -> Data {
     let color = NSColor(
-        deviceRed: CGFloat(rgb.r),
+        srgbRed: CGFloat(rgb.r),
         green: CGFloat(rgb.g),
         blue: CGFloat(rgb.b),
         alpha: 1

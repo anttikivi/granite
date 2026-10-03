@@ -72,9 +72,9 @@ class SRGB(NamedTuple):
 
 
 class RGB8(NamedTuple):
-    r: float
-    g: float
-    b: float
+    r: int
+    g: int
+    b: int
 
 
 class Highlight(NamedTuple):
@@ -181,14 +181,14 @@ def rgb_to_oklab(value: RGB8) -> Oklab:
 
     l, m, s = (x ** (1.0 / 3.0) for x in (l, m, s))
 
-    return (
+    return Oklab(
         0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
         1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
         0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s,
     )
 
 
-def palette_256color() -> Mapping[int, tuple[int, int, int]]:
+def palette_256color() -> Mapping[int, RGB8]:
     result = {}
     levels = (0, 95, 135, 175, 215, 255)
 
@@ -196,11 +196,11 @@ def palette_256color() -> Mapping[int, tuple[int, int, int]]:
         for g in range(6):
             for b in range(6):
                 index = 16 + 36 * r + 6 * g + b
-                result[index] = levels[r], levels[g], levels[b]
+                result[index] = RGB8(levels[r], levels[g], levels[b])
 
     for i in range(24):
         gray = 8 + 10 * i
-        result[232 + i] = gray, gray, gray
+        result[232 + i] = RGB8(gray, gray, gray)
 
     return result
 
@@ -254,14 +254,22 @@ def compile_palette(palette: dict) -> dict:
 
         lab = oklch_to_oklab(spec["oklch"])
         rgb = oklab_to_rgb(lab)
-        nearest256 = nearest_indexed256(lab)
+        nearest256 = nearest_indexed256(rgb_to_oklab(rgb))
+        indexed256 = spec.get("indexed256", nearest256)
+        if (
+            isinstance(indexed256, bool)
+            or not isinstance(indexed256, int)
+            or not 0 <= indexed256 <= 255
+        ):
+            raise ValueError(
+                f"indexed256 for {name!r} must be an integer between 0 and 255")
 
         result[name] = {
             "oklch": OKLCH(*list(spec["oklch"])),
             "oklab": Oklab(*list(lab)),
             "rgb": RGB8(*list(rgb)),
             "hex": rgb_as_hex(rgb),
-            "indexed256": spec.get("indexed256", nearest256),
+            "indexed256": indexed256,
         }
 
     for name, value in palette.items():

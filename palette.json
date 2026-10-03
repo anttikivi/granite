@@ -44,7 +44,7 @@
             "cterm_overrides": {
                 "Comment": {
                     "fg": {
-                        "lightness_offset": 0.08,
+                        "lightness_offset": 0.1,
                         "background": "bg",
                         "min_lightness_gap": 0.3
                     }
