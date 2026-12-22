@@ -9,12 +9,14 @@ NPX = npx
 PYTHON = python3
 UVX = uvx
 
+BASEDPYRIGHT = basedpyright
 RUFF_PACKAGE = ruff
 RUFF = ruff
 PRETTIER = prettier
 REUSE_PACKAGE = reuse[charset-normalizer]
 REUSE = reuse
 
+BASEDPYRIGHT_VERSION = 1.40.2
 RUFF_VERSION = 0.17.8
 PRETTIER_VERSION = 3.10.3
 REUSE_VERSION = 6.3.0
@@ -44,6 +46,12 @@ lint: FORCE
 		status=$$?; \
 		if [ "$${status}" -ne 0 ]; then \
 			printf 'linting Python files failed\n'; \
+			exit 1; \
+		fi; \
+		"$(UVX)" "$(BASEDPYRIGHT)@$(BASEDPYRIGHT_VERSION)"; \
+		status=$$?; \
+		if [ "$${status}" -ne 0 ]; then \
+			printf 'type checking Python files failed\n'; \
 			exit 1; \
 		fi; \
 		"$(UVX)" --from='$(REUSE_PACKAGE)@$(REUSE_VERSION)' "$(REUSE)" lint; \

@@ -9,7 +9,7 @@ import math
 import subprocess
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import NamedTuple
+from typing import NamedTuple, TypedDict, cast
 
 SOURCE_FILE = "palette.json"
 OUTPUT_DIR = "out"
@@ -86,13 +86,220 @@ class Highlight(NamedTuple):
     inherit_bg: bool = False
 
 
+class ColorSpec(NamedTuple):
+    """A color as it is defined in the source file."""
+
+    oklch: OKLCH
+    indexed256: int | None = None
+
+
+class Color(TypedDict):
+    """A color compiled to all of the representations used by the exports."""
+
+    oklch: OKLCH
+    oklab: Oklab
+    rgb: RGB8
+    hex: str
+    indexed256: int
+
+
+class TerminalColors(TypedDict):
+    """The names of the palette colors for the special terminal colors."""
+
+    bg: str
+    fg: str
+    cursor_bg: str
+    cursor_fg: str
+    selection_bg: str
+    selection_fg: str
+
+
+class CtermAdjustment(NamedTuple):
+    lightness_offset: float = 0.0
+    chroma_offset: float = 0.0
+    hue_offset: float = 0.0
+    background: str = "bg"
+    min_lightness_gap: float | None = None
+
+
+class CtermOverride(NamedTuple):
+    fg: CtermAdjustment | None = None
+    bg: CtermAdjustment | None = None
+
+
+class Source(NamedTuple):
+    """The parsed contents of the source file."""
+
+    name: str
+    variants: Sequence[str]
+    # Color definitions, or names of other colors for aliases, by variant.
+    palette: Mapping[str, Mapping[str, ColorSpec | str]]
+    terminal: TerminalColors
+    # Overrides for the highlight groups by variant.
+    cterm_overrides: Mapping[str, Mapping[str, CtermOverride]]
+
+
+def parse_object(value: object, what: str) -> dict[str, object]:
+    if not isinstance(value, dict):
+        raise TypeError(f"{what} must be an object")
+    # The keys of JSON objects are always strings.
+    return cast("dict[str, object]", value)
+
+
+def parse_list(value: object, what: str) -> list[object]:
+    if not isinstance(value, list):
+        raise TypeError(f"{what} must be a list")
+    return cast("list[object]", value)
+
+
+def parse_string(value: object, what: str) -> str:
+    if not isinstance(value, str):
+        raise TypeError(f"{what} must be a string")
+    return value
+
+
+def parse_number(value: object, what: str) -> float:
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, (int, float))
+        or not math.isfinite(value)
+    ):
+        raise ValueError(f"{what} must be a finite number")
+    return float(value)
+
+
+def parse_color(value: object, name: str) -> ColorSpec | str:
+    if isinstance(value, str):
+        return value
+
+    if isinstance(value, list):
+        spec: dict[str, object] = {"oklch": cast("list[object]", value)}
+    elif isinstance(value, dict):
+        spec = parse_object(cast("object", value), name)
+    else:
+        raise TypeError(f"invalid color definition: {name!r}")
+
+    # TODO: Reject unknown spec fields.
+
+    components = parse_list(spec["oklch"], f"OKLCH color for {name!r}")
+    if len(components) != 3:
+        raise ValueError(f"OKLCH color for {name!r} must contain three numbers")
+
+    l, c, h = (parse_number(x, f"OKLCH component for {name!r}") for x in components)
+    oklch = OKLCH(l, c, h)
+
+    if "indexed256" not in spec:
+        return ColorSpec(oklch)
+
+    indexed256 = spec["indexed256"]
+    if (
+        isinstance(indexed256, bool)
+        or not isinstance(indexed256, int)
+        or not 0 <= indexed256 <= 255
+    ):
+        raise ValueError(
+            f"indexed256 for {name!r} must be an integer between 0 and 255"
+        )
+
+    return ColorSpec(oklch, indexed256)
+
+
+def parse_terminal_colors(value: object) -> TerminalColors:
+    fields = parse_object(value, "terminal")
+
+    def color(key: str) -> str:
+        return parse_string(fields[key], f"terminal color {key!r}")
+
+    return {
+        "bg": color("bg"),
+        "fg": color("fg"),
+        "cursor_bg": color("cursor_bg"),
+        "cursor_fg": color("cursor_fg"),
+        "selection_bg": color("selection_bg"),
+        "selection_fg": color("selection_fg"),
+    }
+
+
+def parse_cterm_adjustment(value: object, what: str) -> CtermAdjustment:
+    fields = parse_object(value, what)
+
+    unknown = set(fields) - set(CtermAdjustment._fields)
+    if unknown:
+        raise ValueError(f"unknown Vim color override fields: {unknown}")
+
+    def number(key: str) -> float:
+        return parse_number(fields.get(key, 0.0), key)
+
+    gap = None
+    if "min_lightness_gap" in fields:
+        gap = number("min_lightness_gap")
+        if not 0.0 <= gap <= 1.0:
+            raise ValueError("min_lightness_gap must be between 0 and 1")
+    elif "background" in fields:
+        raise ValueError("background requires min_lightness_gap")
+
+    return CtermAdjustment(
+        lightness_offset=number("lightness_offset"),
+        chroma_offset=number("chroma_offset"),
+        hue_offset=number("hue_offset"),
+        background=parse_string(fields.get("background", "bg"), "background"),
+        min_lightness_gap=gap,
+    )
+
+
+def parse_cterm_override(value: object, group: str) -> CtermOverride:
+    fields = parse_object(value, f"highlight override for {group}")
+
+    unknown = set(fields) - set(CtermOverride._fields)
+    if unknown:
+        raise ValueError(f"unknown fields for {group}: {unknown}")
+
+    def adjustment(key: str) -> CtermAdjustment | None:
+        field = fields.get(key)
+        if field is None:
+            return None
+        return parse_cterm_adjustment(field, f"{key} override for {group}")
+
+    return CtermOverride(adjustment("fg"), adjustment("bg"))
+
+
+def parse_source(value: object) -> Source:
+    src = parse_object(value, "source")
+    variants = [
+        parse_string(variant, "variant")
+        for variant in parse_list(src["variants"], "variants")
+    ]
+    palettes = parse_object(src["palette"], "palette")
+    vim = parse_object(src.get("vim", {}), "vim")
+
+    palette: dict[str, Mapping[str, ColorSpec | str]] = {}
+    cterm_overrides: dict[str, Mapping[str, CtermOverride]] = {}
+
+    for variant in variants:
+        colors = parse_object(palettes[variant], f"palette for {variant!r}")
+        palette[variant] = {
+            name: parse_color(color, name) for name, color in colors.items()
+        }
+
+        vim_variant = parse_object(vim.get(variant, {}), f"vim for {variant!r}")
+        overrides = parse_object(
+            vim_variant.get("cterm_overrides", {}), "cterm_overrides"
+        )
+        cterm_overrides[variant] = {
+            group: parse_cterm_override(override, group)
+            for group, override in overrides.items()
+        }
+
+    return Source(
+        name=parse_string(src["name"], "name"),
+        variants=variants,
+        palette=palette,
+        terminal=parse_terminal_colors(src["terminal"]),
+        cterm_overrides=cterm_overrides,
+    )
+
+
 def oklch_to_oklab(value: OKLCH) -> Oklab:
-    if not isinstance(value, (list, tuple)) or len(value) != 3:
-        raise ValueError("OKLCH color must contain three numbers")
-
-    if any(isinstance(x, bool) or not isinstance(x, (int, float)) for x in value):
-        raise ValueError("OKLCH color components must be numbers")
-
     if not all(math.isfinite(x) for x in value):
         raise ValueError("OKLCH color components must be finite")
 
@@ -124,7 +331,7 @@ def oklab_to_linear_srgb(value: Oklab) -> SRGB:
     )
 
 
-def in_srgb_gamut(value: SRGB):
+def in_srgb_gamut(value: SRGB) -> bool:
     epsilon = 1e-7
     return all(-epsilon <= x <= 1.0 + epsilon for x in value)
 
@@ -136,13 +343,13 @@ def srgb_encode(value: float) -> float:
     """
     if value <= 0.0031308:
         return 12.92 * value
-    return 1.055 * value ** (1.0 / 2.4) - 0.055
+    return 1.055 * math.pow(value, 1.0 / 2.4) - 0.055
 
 
 def srgb_decode(value: float) -> float:
     if value <= 0.04045:
         return value / 12.92
-    return ((value + 0.055) / 1.055) ** 2.4
+    return math.pow((value + 0.055) / 1.055, 2.4)
 
 
 def oklab_to_rgb(value: Oklab) -> RGB8:
@@ -160,12 +367,12 @@ def oklab_to_rgb(value: Oklab) -> RGB8:
         low, high = 0.0, 1.0
         for _ in range(32):
             scale = (low + high) / 2.0
-            candidate = oklab_to_linear_srgb((l, a * scale, b * scale))
+            candidate = oklab_to_linear_srgb(Oklab(l, a * scale, b * scale))
             if in_srgb_gamut(candidate):
                 low = scale
             else:
                 high = scale
-        rgb = oklab_to_linear_srgb((l, a * low, b * low))
+        rgb = oklab_to_linear_srgb(Oklab(l, a * low, b * low))
 
     return RGB8(*(round(255.0 * srgb_encode(min(1.0, max(0.0, x)))) for x in rgb))
 
@@ -177,7 +384,7 @@ def rgb_to_oklab(value: RGB8) -> Oklab:
     m = 0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b
     s = 0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b
 
-    l, m, s = (x ** (1.0 / 3.0) for x in (l, m, s))
+    l, m, s = (math.pow(x, 1.0 / 3.0) for x in (l, m, s))
 
     return Oklab(
         0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
@@ -187,7 +394,7 @@ def rgb_to_oklab(value: RGB8) -> Oklab:
 
 
 def palette_256color() -> Mapping[int, RGB8]:
-    result = {}
+    result: dict[int, RGB8] = {}
     levels = (0, 95, 135, 175, 215, 255)
 
     for r in range(6):
@@ -212,14 +419,14 @@ def rgb_as_hex(value: RGB8) -> str:
     return "#{:02x}{:02x}{:02x}".format(*value)
 
 
-def resolve_name(palette: dict, name: str) -> str:
-    seen = set()
+def resolve_name(palette: Mapping[str, ColorSpec | str], name: str) -> str:
+    seen: set[str] = set()
     current = name
-    while isinstance(palette.get(current), str):
+    while isinstance(target := palette.get(current), str):
         if current in seen:
             raise ValueError(f"color alias cycle detected at {current!r}")
         seen.add(current)
-        current = palette[current]
+        current = target
     if current not in palette:
         raise KeyError(f"unknown color target {current!r} referenced by {name!r}")
     return current
@@ -232,39 +439,23 @@ def nearest_indexed256(value: Oklab) -> int:
     )[0]
 
 
-def compile_palette(palette: dict) -> dict:
-    result = {}
+def compile_palette(palette: Mapping[str, ColorSpec | str]) -> dict[str, Color]:
+    result: dict[str, Color] = {}
 
     for name, value in palette.items():
         if isinstance(value, str):
             continue
 
-        if isinstance(value, list):
-            spec = {"oklch": value}
-        elif isinstance(value, dict):
-            spec = value
-        else:
-            raise TypeError(f"invalid color definition: {name!r}")
-
-        # TODO: Check and validate the spec fields.
-
-        lab = oklch_to_oklab(spec["oklch"])
+        lab = oklch_to_oklab(value.oklch)
         rgb = oklab_to_rgb(lab)
-        nearest256 = nearest_indexed256(rgb_to_oklab(rgb))
-        indexed256 = spec.get("indexed256", nearest256)
-        if (
-            isinstance(indexed256, bool)
-            or not isinstance(indexed256, int)
-            or not 0 <= indexed256 <= 255
-        ):
-            raise ValueError(
-                f"indexed256 for {name!r} must be an integer between 0 and 255"
-            )
+        indexed256 = value.indexed256
+        if indexed256 is None:
+            indexed256 = nearest_indexed256(rgb_to_oklab(rgb))
 
         result[name] = {
-            "oklch": OKLCH(*list(spec["oklch"])),
-            "oklab": Oklab(*list(lab)),
-            "rgb": RGB8(*list(rgb)),
+            "oklch": value.oklch,
+            "oklab": lab,
+            "rgb": rgb,
             "hex": rgb_as_hex(rgb),
             "indexed256": indexed256,
         }
@@ -277,9 +468,9 @@ def compile_palette(palette: dict) -> dict:
     return result
 
 
-def export_alacritty(palette: dict, term_colors: dict) -> str:
+def export_alacritty(palette: Mapping[str, Color], term_colors: TerminalColors) -> str:
     """Export one, given variant of the color theme as an Alacritty theme."""
-    result = []
+    result: list[str] = []
 
     result.append("[colors.primary]")
     result.append('background = "{}"'.format(palette[term_colors["bg"]]["hex"]))
@@ -311,9 +502,9 @@ def export_alacritty(palette: dict, term_colors: dict) -> str:
     return "\n".join(result) + "\n"
 
 
-def export_ghostty(palette: dict, term_colors: dict) -> str:
+def export_ghostty(palette: Mapping[str, Color], term_colors: TerminalColors) -> str:
     """Export one, given variant of the color theme as a Ghostty theme."""
-    result = []
+    result: list[str] = []
 
     result.append("background = {}".format(palette[term_colors["bg"]]["hex"]))
     result.append("foreground = {}".format(palette[term_colors["fg"]]["hex"]))
@@ -332,7 +523,7 @@ def export_ghostty(palette: dict, term_colors: dict) -> str:
     return "\n".join(result) + "\n"
 
 
-def terminal_profile_color(value: dict) -> dict[str, float]:
+def terminal_profile_color(value: Color) -> dict[str, float]:
     c = value["rgb"]
     return {
         "r": c.r / 255,
@@ -342,7 +533,10 @@ def terminal_profile_color(value: dict) -> dict[str, float]:
 
 
 def export_terminal_profile(
-    path: Path, name: str, palette: dict, term_colors: dict
+    path: Path,
+    name: str,
+    palette: Mapping[str, Color],
+    term_colors: TerminalColors,
 ) -> None:
     colors = {
         "BackgroundColor": terminal_profile_color(palette[term_colors["bg"]]),
@@ -357,7 +551,7 @@ def export_terminal_profile(
 
     path.parent.mkdir(parents=True, exist_ok=True)
 
-    subprocess.run(
+    _ = subprocess.run(
         ["xcrun", "swift", "terminal-profile.swift"],
         input=json.dumps(
             {
@@ -373,7 +567,7 @@ def export_terminal_profile(
 
 def default_highlights() -> Mapping[str, Highlight]:
     """Export the highlights for the given variant of the color scheme."""
-    result = {}
+    result: dict[str, Highlight] = {}
 
     def hl(
         name: str,
@@ -382,7 +576,7 @@ def default_highlights() -> Mapping[str, Highlight]:
         attrs: Sequence[str] = (),
         inherit_bg: bool = False,
         link: None | str = None,
-    ):
+    ) -> None:
         result[name] = Highlight(
             name,
             link,
@@ -486,11 +680,13 @@ def default_highlights() -> Mapping[str, Highlight]:
 def write_output(path: Path, data: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", encoding="utf-8", newline="\n") as file:
-        file.write(data)
+        _ = file.write(data)
 
 
 def vim_indexed_color(
-    palette: dict, color_name: str | None, override: Mapping | None = None
+    palette: Mapping[str, Color],
+    color_name: str | None,
+    override: CtermAdjustment | None = None,
 ) -> str:
     if color_name is None:
         if override is not None:
@@ -502,46 +698,14 @@ def vim_indexed_color(
     if override is None:
         return str(color["indexed256"])
 
-    allowed = {
-        "lightness_offset",
-        "chroma_offset",
-        "hue_offset",
-        "background",
-        "min_lightness_gap",
-    }
-    unknown = set(override) - allowed
-    if unknown:
-        raise ValueError(f"unknown Vim color override fields: {unknown}")
-
-    def number(key: str, default: float) -> float:
-        value = override.get(key, default)
-        if (
-            isinstance(value, bool)
-            or not isinstance(value, (int, float))
-            or not math.isfinite(value)
-        ):
-            raise ValueError(f"{key} must be a finite number")
-
-        return float(value)
-
     source = color["oklch"]
-    lightness = source.l + number("lightness_offset", 0.0)
-    chroma = source.c + number("chroma_offset", 0.0)
-    hue = source.h + number("hue_offset", 0.0)
+    lightness = source.l + override.lightness_offset
+    chroma = source.c + override.chroma_offset
+    hue = source.h + override.hue_offset
 
-    if "min_lightness_gap" in override:
-        gap = number("min_lightness_gap", 0.0)
-        if not 0.0 <= gap <= 1.0:
-            raise ValueError("min_lightness_gap must be between 0 and 1")
-
-        background_name = override.get("background", "bg")
-        if not isinstance(background_name, str):
-            raise ValueError("background must be a palette color name")
-
-        background = palette[background_name]["oklch"]
-        lightness = max(lightness, background.l + gap)
-    elif "background" in override:
-        raise ValueError("background requires min_lightness_gap")
+    if override.min_lightness_gap is not None:
+        background = palette[override.background]["oklch"]
+        lightness = max(lightness, background.l + override.min_lightness_gap)
 
     adjusted = OKLCH(
         min(1.0, max(0.0, lightness)),
@@ -557,23 +721,23 @@ def vim_indexed_color(
 
 def write_vim(
     path: Path,
-    src: dict,
-    palettes: dict,
+    src: Source,
+    palettes: Mapping[str, Mapping[str, Color]],
     highlight_groups: Mapping[str, Mapping[str, Highlight]],
 ) -> None:
     for variant, palette in palettes.items():
         groups = highlight_groups[variant]
 
-        overrides = src.get("vim", {}).get(variant, {}).get("cterm_overrides", {})
+        overrides = src.cterm_overrides[variant]
 
         unknown_groups = set(overrides) - set(groups)
         if unknown_groups:
             raise ValueError(f"unknown highlight overrides: {unknown_groups}")
 
-        lines = []
+        lines: list[str] = []
         lines.append('" This is a generated file. Do not edit manually.')
         lines.append("")
-        lines.append(f"let s:transparent = get(g:, '{src['name']}_transparent', 0)")
+        lines.append(f"let s:transparent = get(g:, '{src.name}_transparent', 0)")
         lines.append("")
         # TODO: More sophistication might be required if there are more
         # variants.
@@ -585,22 +749,18 @@ def write_vim(
         lines.append("  syntax reset")
         lines.append("endif")
         lines.append("")
-        lines.append(f"let g:colors_name = '{src['name']}-{variant}'")
+        lines.append(f"let g:colors_name = '{src.name}-{variant}'")
         lines.append("")
 
         for group, hl in groups.items():
             if hl.link is not None:
                 lines.append(f"highlight! link {group} {hl.link}")
             else:
-                override = overrides.get(group, {})
-
-                unknown_fields = set(override) - {"fg", "bg"}
-                if unknown_fields:
-                    raise ValueError(f"unknown fields for {group}: {unknown_fields}")
+                override = overrides.get(group, CtermOverride())
 
                 attrs = ",".join(hl.attrs) or "NONE"
-                ctermfg = vim_indexed_color(palette, hl.fg, override.get("fg"))
-                ctermbg = vim_indexed_color(palette, hl.bg, override.get("bg"))
+                ctermfg = vim_indexed_color(palette, hl.fg, override.fg)
+                ctermbg = vim_indexed_color(palette, hl.bg, override.bg)
                 guifg = palette[hl.fg]["hex"] if hl.fg else "NONE"
                 guibg = palette[hl.bg]["hex"] if hl.bg else "NONE"
 
@@ -639,20 +799,19 @@ def write_vim(
         lines.append("unlet s:transparent")
 
         write_output(
-            path / "colors" / "{}-{}.vim".format(src["name"], variant),
+            path / "colors" / f"{src.name}-{variant}.vim",
             "\n".join(lines) + "\n",
         )
 
 
-def build(src: dict) -> None:
+def build(src: Source) -> None:
     print(src)
 
-    palettes = {}
-    highlight_groups = {}
+    palettes: dict[str, dict[str, Color]] = {}
+    highlight_groups: dict[str, Mapping[str, Highlight]] = {}
 
-    variants = src["variants"]
-    for variant in variants:
-        palette = compile_palette(src["palette"][variant])
+    for variant in src.variants:
+        palette = compile_palette(src.palette[variant])
 
         print("palette:")
         print(palette)
@@ -664,24 +823,24 @@ def build(src: dict) -> None:
 
     out_dir = Path(OUTPUT_DIR)
     for variant, palette in palettes.items():
-        name = f"{src['name']}-{variant}"
-        alacritty = export_alacritty(palette, src["terminal"])
+        name = f"{src.name}-{variant}"
+        alacritty = export_alacritty(palette, src.terminal)
         write_output(out_dir / "alacritty" / f"{name}.toml", alacritty)
-        ghostty = export_ghostty(palette, src["terminal"])
+        ghostty = export_ghostty(palette, src.terminal)
         write_output(out_dir / "ghostty" / name, ghostty)
         export_terminal_profile(
             out_dir / "terminal-app" / f"{name}.terminal",
             name,
             palette,
-            src["terminal"],
+            src.terminal,
         )
 
     write_vim(out_dir / "vim", src, palettes, highlight_groups)
 
 
 def main() -> None:
-    src = json.loads(Path(SOURCE_FILE).read_text(encoding="utf-8"))
-    build(src)
+    data = Path(SOURCE_FILE).read_text(encoding="utf-8")
+    build(parse_source(cast("object", json.loads(data))))
 
 
 if __name__ == "__main__":
