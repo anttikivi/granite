@@ -17,11 +17,11 @@ REUSE = reuse
 
 RUFF_VERSION = 0.17.8
 PRETTIER_VERSION = 3.10.3
-REUSE_VERSION = 6.2.0
+REUSE_VERSION = 6.3.0
 
 RUFF_FILES = build.py
 PRETTIER_FILES = "*.md" "*.json"
-REUSE_FILES = build.py Makefile
+REUSE_FILES = build.py Makefile terminal-profile.swift
 
 all: build
 
