@@ -23,7 +23,8 @@ REUSE_VERSION = 6.3.0
 
 RUFF_FILES = build.py
 PRETTIER_FILES = "*.md" "*.json"
-REUSE_FILES = build.py Makefile terminal-profile.swift
+REUSE_FILES = build.py Makefile terminal-profile.swift \
+	neovim/colors/granite.lua neovim/lua/granite/init.lua
 
 all: build
 

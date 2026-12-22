@@ -6,6 +6,7 @@
 
 import json
 import math
+import shutil
 import subprocess
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -13,6 +14,7 @@ from typing import NamedTuple, TypedDict, cast
 
 SOURCE_FILE = "palette.json"
 OUTPUT_DIR = "out"
+NEOVIM_DIR = "neovim"
 
 ANSI_NAMES = (
     "black",
@@ -84,6 +86,8 @@ class Highlight(NamedTuple):
     bg: str | None = None
     attrs: Sequence[str] = ()
     inherit_bg: bool = False
+    sp: str | None = None
+    blend: int | None = None
 
 
 class ColorSpec(NamedTuple):
@@ -677,6 +681,56 @@ def default_highlights() -> Mapping[str, Highlight]:
     return result
 
 
+def neovim_highlights() -> Mapping[str, Highlight]:
+    """
+    Export the highlights for Neovim: the shared groups and the ones that only
+    exist in Neovim or that need a different definition there. Groups that
+    Neovim links to one of these by default, like most of the Tree-sitter
+    captures and the LSP semantic tokens, are left out on purpose.
+    """
+    groups = (
+        # A link to "Normal" would also bring its background with it, which
+        # shows inside floating windows as they use "NormalFloat".
+        Highlight("Identifier", fg="fg"),
+        Highlight("Function", fg="fg"),
+        Highlight("Operator", fg="fg_hint"),
+        Highlight("Delimiter", fg="fg_hint"),
+        # :help highlight-groups
+        Highlight("CurSearch", link="IncSearch"),
+        Highlight("NormalFloat", fg="fg", bg="black"),
+        Highlight("FloatShadow", bg="black", blend=80),
+        Highlight("FloatShadowThrough", bg="black", blend=100),
+        Highlight("OkMsg", fg="green"),
+        Highlight("PreInsert", fg="fg_hint"),
+        Highlight("WinBar", fg="fg", attrs=("bold",)),
+        Highlight("WinBarNC", fg="fg_hint"),
+        Highlight("WinSeparator", fg="bright_black"),
+        Highlight("SpellBad", sp="red", attrs=("undercurl",)),
+        Highlight("SpellCap", sp="yellow", attrs=("undercurl",)),
+        Highlight("SpellLocal", sp="cyan", attrs=("undercurl",)),
+        Highlight("SpellRare", sp="magenta", attrs=("undercurl",)),
+        Highlight("Added", fg="green"),
+        Highlight("Changed", fg="yellow"),
+        Highlight("Removed", fg="red"),
+        # :help diagnostic-highlights
+        Highlight("DiagnosticError", fg="red"),
+        Highlight("DiagnosticWarn", fg="yellow"),
+        Highlight("DiagnosticInfo", fg="blue"),
+        Highlight("DiagnosticHint", fg="cyan"),
+        Highlight("DiagnosticOk", fg="green"),
+        Highlight("DiagnosticUnderlineError", sp="red", attrs=("undercurl",)),
+        Highlight("DiagnosticUnderlineWarn", sp="yellow", attrs=("undercurl",)),
+        Highlight("DiagnosticUnderlineInfo", sp="blue", attrs=("undercurl",)),
+        Highlight("DiagnosticUnderlineHint", sp="cyan", attrs=("undercurl",)),
+        Highlight("DiagnosticUnderlineOk", sp="green", attrs=("undercurl",)),
+        Highlight("DiagnosticDeprecated", sp="red", attrs=("strikethrough",)),
+        # :help treesitter-highlight-groups
+        Highlight("@variable", fg="fg"),
+    )
+
+    return {**default_highlights(), **{group.name: group for group in groups}}
+
+
 def write_output(path: Path, data: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", encoding="utf-8", newline="\n") as file:
@@ -804,6 +858,87 @@ def write_vim(
         )
 
 
+def neovim_highlight(
+    hl: Highlight, palette: Mapping[str, Color], override: CtermOverride
+) -> str:
+    """
+    Format the highlight as a Lua table that takes its colors from the color
+    table `c`.
+    """
+    if hl.link is not None:
+        return f'{{ link = "{hl.link}" }}'
+
+    fields: list[str] = []
+    if hl.fg is not None:
+        fields.append(f"fg = c.{hl.fg}")
+        fields.append(f"ctermfg = {vim_indexed_color(palette, hl.fg, override.fg)}")
+    if hl.bg is not None:
+        fields.append(f"bg = c.{hl.bg}")
+        fields.append(f"ctermbg = {vim_indexed_color(palette, hl.bg, override.bg)}")
+    if hl.sp is not None:
+        fields.append(f"sp = c.{hl.sp}")
+    if hl.blend is not None:
+        fields.append(f"blend = {hl.blend}")
+    fields.extend(f"{attr} = true" for attr in hl.attrs)
+
+    return f"{{ {', '.join(fields)} }}"
+
+
+def write_neovim(
+    path: Path,
+    src: Source,
+    palettes: Mapping[str, Mapping[str, Color]],
+    highlight_groups: Mapping[str, Mapping[str, Highlight]],
+) -> None:
+    """
+    Write the Neovim plugin: the hand-written runtime is copied as is, and the
+    colors and the highlight groups are generated next to it.
+    """
+    _ = shutil.copytree(NEOVIM_DIR, path, dirs_exist_ok=True)
+
+    header = "-- This is a generated file. Do not edit manually."
+    colors = [header, "", f"---@class {src.name}.Colors"]
+    colors.extend(f"---@field {name} string" for name in palettes[src.variants[0]])
+    colors.extend(["", f"---@type table<string, {src.name}.Colors>", "return {"])
+    highlights = [header, "", "return {"]
+
+    for variant, palette in palettes.items():
+        groups = highlight_groups[variant]
+        overrides = src.cterm_overrides[variant]
+
+        colors.append(f"    {variant} = {{")
+        for name, color in palette.items():
+            colors.append(f'        {name} = "{color["hex"]}",')
+        colors.append("    },")
+
+        inherit_bg = ", ".join(
+            f'"{hl.name}"' for hl in groups.values() if hl.inherit_bg
+        )
+        highlights.append(f"    {variant} = {{")
+        highlights.append(f"        inherit_bg = {{ {inherit_bg} }},")
+        highlights.append(f"        ---@param c {src.name}.Colors")
+        highlights.append("        groups = function(c)")
+        highlights.append("            return {")
+        for group, hl in groups.items():
+            value = neovim_highlight(hl, palette, overrides.get(group, CtermOverride()))
+            highlights.append(f'                ["{group}"] = {value},')
+        highlights.append("            }")
+        highlights.append("        end,")
+        highlights.append("    },")
+
+        write_output(
+            path / "colors" / f"{src.name}-{variant}.lua",
+            f'{header}\n\nrequire("{src.name}").load("{variant}")\n',
+        )
+
+    colors.append("}")
+    highlights.append("}")
+
+    lua_dir = path / "lua" / src.name
+    write_output(lua_dir / "colors.lua", "\n".join(colors) + "\n")
+    write_output(lua_dir / "highlights.lua", "\n".join(highlights) + "\n")
+
+
 def build(src: Source) -> None:
     print(src)
 
@@ -836,6 +971,12 @@ def build(src: Source) -> None:
         )
 
     write_vim(out_dir / "vim", src, palettes, highlight_groups)
+    write_neovim(
+        out_dir / "neovim",
+        src,
+        palettes,
+        {variant: neovim_highlights() for variant in src.variants},
+    )
 
 
 def main() -> None:
