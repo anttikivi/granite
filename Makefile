@@ -9,25 +9,19 @@ NPX = npx
 PYTHON = python3
 UVX = uvx
 
-AUTOPEP8_PACKAGE = autopep8
-AUTOPEP8 = autopep8
 RUFF_PACKAGE = ruff
 RUFF = ruff
 PRETTIER = prettier
 REUSE_PACKAGE = reuse[charset-normalizer]
 REUSE = reuse
 
-AUTOPEP8_VERSION = 2.3.2
-RUFF_VERSION = 0.16.8
+RUFF_VERSION = 0.17.8
 PRETTIER_VERSION = 3.10.3
 REUSE_VERSION = 6.2.0
 
-AUTOPEP8_FILES = build.py
 RUFF_FILES = build.py
 PRETTIER_FILES = "*.md" "*.json"
 REUSE_FILES = build.py Makefile
-
-AUTOPEP8_OPTIONS = --aggressive --aggressive
 
 all: build
 
@@ -38,9 +32,8 @@ lint: FORCE
 		printf 'command "%s" not found\n' "$(NPX)" >&2; \
 	fi
 	@if command -v "$(UVX)" >/dev/null 2>&1; then \
-		"$(UVX)" --from='$(AUTOPEP8_PACKAGE)@$(AUTOPEP8_VERSION)' \
-			"$(AUTOPEP8)" --diff --exit-code $(AUTOPEP8_OPTIONS) \
-			$(AUTOPEP8_FILES); \
+		"$(UVX)" --from='$(RUFF_PACKAGE)@$(RUFF_VERSION)' "$(RUFF)" format \
+			--check --diff $(RUFF_FILES); \
 		status=$$?; \
 		if [ "$${status}" -ne 0 ]; then \
 			printf "checking Python files' formatting failed\n"; \
@@ -65,8 +58,8 @@ format: FORCE
 		printf 'command "%s" not found\n' "$(NPX)" >&2; \
 	fi
 	@if command -v "$(UVX)" >/dev/null 2>&1; then \
-		"$(UVX)" --from='$(AUTOPEP8_PACKAGE)@$(AUTOPEP8_VERSION)' \
-			"$(AUTOPEP8)" --in-place $(AUTOPEP8_OPTIONS) $(AUTOPEP8_FILES); \
+		"$(UVX)" --from='$(RUFF_PACKAGE)@$(RUFF_VERSION)' "$(RUFF)" format \
+			$(RUFF_FILES); \
 		"$(UVX)" --from='$(REUSE_PACKAGE)@$(REUSE_VERSION)' \
 			"$(REUSE)" annotate \
 			-c "Antti Kivi <antti@anttikivi.com>" \

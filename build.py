@@ -30,7 +30,7 @@ ANSI_NAMES = (
     "bright_blue",
     "bright_magenta",
     "bright_cyan",
-    "bright_white"
+    "bright_white",
 )
 
 TERMINAL_PROFILE_COLOR_NAMES = {
@@ -90,8 +90,7 @@ def oklch_to_oklab(value: OKLCH) -> Oklab:
     if not isinstance(value, (list, tuple)) or len(value) != 3:
         raise ValueError("OKLCH color must contain three numbers")
 
-    if any(isinstance(x, bool) or not isinstance(x, (int, float))
-           for x in value):
+    if any(isinstance(x, bool) or not isinstance(x, (int, float)) for x in value):
         raise ValueError("OKLCH color components must be numbers")
 
     if not all(math.isfinite(x) for x in value):
@@ -168,8 +167,7 @@ def oklab_to_rgb(value: Oklab) -> RGB8:
                 high = scale
         rgb = oklab_to_linear_srgb((l, a * low, b * low))
 
-    return RGB8(*(round(255.0 * srgb_encode(min(1.0, max(0.0, x))))
-                for x in rgb))
+    return RGB8(*(round(255.0 * srgb_encode(min(1.0, max(0.0, x)))) for x in rgb))
 
 
 def rgb_to_oklab(value: RGB8) -> Oklab:
@@ -223,16 +221,14 @@ def resolve_name(palette: dict, name: str) -> str:
         seen.add(current)
         current = palette[current]
     if current not in palette:
-        raise KeyError(
-            f"unknown color target {current!r} referenced by {name!r}"
-        )
+        raise KeyError(f"unknown color target {current!r} referenced by {name!r}")
     return current
 
 
 def nearest_indexed256(value: Oklab) -> int:
     return min(
         COLOR256_SEARCH_ENTRIES,
-        key=lambda entry: sum((x - y) ** 2 for x, y in zip(value, entry[1]))
+        key=lambda entry: sum((x - y) ** 2 for x, y in zip(value, entry[1])),
     )[0]
 
 
@@ -262,7 +258,8 @@ def compile_palette(palette: dict) -> dict:
             or not 0 <= indexed256 <= 255
         ):
             raise ValueError(
-                f"indexed256 for {name!r} must be an integer between 0 and 255")
+                f"indexed256 for {name!r} must be an integer between 0 and 255"
+            )
 
         result[name] = {
             "oklch": OKLCH(*list(spec["oklch"])),
@@ -285,38 +282,31 @@ def export_alacritty(palette: dict, term_colors: dict) -> str:
     result = []
 
     result.append("[colors.primary]")
-    result.append("background = \"{}\"".format(
-        palette[term_colors["bg"]]["hex"]))
-    result.append("foreground = \"{}\"".format(
-        palette[term_colors["fg"]]["hex"]))
+    result.append('background = "{}"'.format(palette[term_colors["bg"]]["hex"]))
+    result.append('foreground = "{}"'.format(palette[term_colors["fg"]]["hex"]))
     result.append("")
     result.append("[colors.cursor]")
-    result.append("text = \"{}\"".format(
-        palette[term_colors["cursor_fg"]]["hex"]))
-    result.append("cursor = \"{}\"".format(
-        palette[term_colors["cursor_bg"]]["hex"]))
+    result.append('text = "{}"'.format(palette[term_colors["cursor_fg"]]["hex"]))
+    result.append('cursor = "{}"'.format(palette[term_colors["cursor_bg"]]["hex"]))
     result.append("")
     result.append("[colors.selection]")
-    result.append("text = \"{}\"".format(
-        palette[term_colors["selection_fg"]]["hex"]))
-    result.append("background = \"{}\"".format(
-        palette[term_colors["selection_bg"]]["hex"]))
+    result.append('text = "{}"'.format(palette[term_colors["selection_fg"]]["hex"]))
+    result.append(
+        'background = "{}"'.format(palette[term_colors["selection_bg"]]["hex"])
+    )
     result.append("")
     result.append("[colors.normal]")
 
     for i in range(8):
         name = ANSI_NAMES[i]
-        result.append("{} = \"{}\"".format(name, palette[name]["hex"]))
+        result.append('{} = "{}"'.format(name, palette[name]["hex"]))
 
     result.append("")
     result.append("[colors.bright]")
 
     for i in range(8):
         name = ANSI_NAMES[i]
-        result.append(
-            "{} = \"{}\"".format(
-                name,
-                palette[f"bright_{name}"]["hex"]))
+        result.append('{} = "{}"'.format(name, palette[f"bright_{name}"]["hex"]))
 
     return "\n".join(result) + "\n"
 
@@ -327,18 +317,14 @@ def export_ghostty(palette: dict, term_colors: dict) -> str:
 
     result.append("background = {}".format(palette[term_colors["bg"]]["hex"]))
     result.append("foreground = {}".format(palette[term_colors["fg"]]["hex"]))
+    result.append("cursor-color = {}".format(palette[term_colors["cursor_bg"]]["hex"]))
+    result.append("cursor-text = {}".format(palette[term_colors["cursor_fg"]]["hex"]))
     result.append(
-        "cursor-color = {}".format(palette[term_colors["cursor_bg"]]["hex"])
+        "selection-background = {}".format(palette[term_colors["selection_bg"]]["hex"])
     )
     result.append(
-        "cursor-text = {}".format(palette[term_colors["cursor_fg"]]["hex"])
+        "selection-foreground = {}".format(palette[term_colors["selection_fg"]]["hex"])
     )
-    result.append("selection-background = {}".format(
-        palette[term_colors["selection_bg"]]["hex"]
-    ))
-    result.append("selection-foreground = {}".format(
-        palette[term_colors["selection_fg"]]["hex"]
-    ))
 
     for i, name in enumerate(ANSI_NAMES):
         result.append("palette = {}={}".format(i, palette[name]["hex"]))
@@ -356,10 +342,8 @@ def terminal_profile_color(value: dict) -> dict[str, float]:
 
 
 def export_terminal_profile(
-        path: Path,
-        name: str,
-        palette: dict,
-        term_colors: dict) -> None:
+    path: Path, name: str, palette: dict, term_colors: dict
+) -> None:
     colors = {
         "BackgroundColor": terminal_profile_color(palette[term_colors["bg"]]),
         "TextColor": terminal_profile_color(palette[term_colors["fg"]]),
@@ -375,11 +359,13 @@ def export_terminal_profile(
 
     subprocess.run(
         ["xcrun", "swift", "terminal-profile.swift"],
-        input=json.dumps({
-            "name": name,
-            "output": str(path),
-            "colors": colors,
-        }),
+        input=json.dumps(
+            {
+                "name": name,
+                "output": str(path),
+                "colors": colors,
+            }
+        ),
         encoding="utf-8",
         check=True,
     )
@@ -504,9 +490,8 @@ def write_output(path: Path, data: str) -> None:
 
 
 def vim_indexed_color(
-        palette: dict,
-        color_name: str | None,
-        override: Mapping | None = None) -> str:
+    palette: dict, color_name: str | None, override: Mapping | None = None
+) -> str:
     if color_name is None:
         if override is not None:
             raise ValueError("cannot adjust unspecified color")
@@ -579,21 +564,16 @@ def write_vim(
     for variant, palette in palettes.items():
         groups = highlight_groups[variant]
 
-        overrides = (
-            src.get("vim", {})
-            .get(variant, {})
-            .get("cterm_overrides", {})
-        )
+        overrides = src.get("vim", {}).get(variant, {}).get("cterm_overrides", {})
 
         unknown_groups = set(overrides) - set(groups)
         if unknown_groups:
             raise ValueError(f"unknown highlight overrides: {unknown_groups}")
 
         lines = []
-        lines.append("\" This is a generated file. Do not edit manually.")
+        lines.append('" This is a generated file. Do not edit manually.')
         lines.append("")
-        lines.append(
-            f"let s:transparent = get(g:, '{src['name']}_transparent', 0)")
+        lines.append(f"let s:transparent = get(g:, '{src['name']}_transparent', 0)")
         lines.append("")
         # TODO: More sophistication might be required if there are more
         # variants.
@@ -616,8 +596,7 @@ def write_vim(
 
                 unknown_fields = set(override) - {"fg", "bg"}
                 if unknown_fields:
-                    raise ValueError(
-                        f"unknown fields for {group}: {unknown_fields}")
+                    raise ValueError(f"unknown fields for {group}: {unknown_fields}")
 
                 attrs = ",".join(hl.attrs) or "NONE"
                 ctermfg = vim_indexed_color(palette, hl.fg, override.get("fg"))
@@ -642,8 +621,9 @@ def write_vim(
         lines.append("if !empty($STY)")
         for group, hl in groups.items():
             if hl.link is None and "italic" in hl.attrs:
-                attrs = ",".join(
-                    attr for attr in hl.attrs if attr != "italic") or "NONE"
+                attrs = (
+                    ",".join(attr for attr in hl.attrs if attr != "italic") or "NONE"
+                )
                 lines.append(f"  highlight {group} term={attrs} cterm={attrs}")
         lines.append("endif")
 
@@ -660,7 +640,7 @@ def write_vim(
 
         write_output(
             path / "colors" / "{}-{}.vim".format(src["name"], variant),
-            "\n".join(lines) + "\n"
+            "\n".join(lines) + "\n",
         )
 
 
@@ -690,12 +670,11 @@ def build(src: dict) -> None:
         ghostty = export_ghostty(palette, src["terminal"])
         write_output(out_dir / "ghostty" / name, ghostty)
         export_terminal_profile(
-            out_dir /
-            "terminal-app" /
-            f"{name}.terminal",
+            out_dir / "terminal-app" / f"{name}.terminal",
             name,
             palette,
-            src["terminal"])
+            src["terminal"],
+        )
 
     write_vim(out_dir / "vim", src, palettes, highlight_groups)
 
