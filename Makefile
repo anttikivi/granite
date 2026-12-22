@@ -15,14 +15,18 @@ RUFF = ruff
 PRETTIER = prettier
 REUSE_PACKAGE = reuse[charset-normalizer]
 REUSE = reuse
+STYLUA_PACKAGE = git+https://github.com/JohnnyMorganz/StyLua
+STYLUA = stylua
 
 BASEDPYRIGHT_VERSION = 1.40.2
 RUFF_VERSION = 0.17.8
 PRETTIER_VERSION = 3.10.3
 REUSE_VERSION = 6.3.0
+STYLUA_VERSION = 2.7.0
 
 RUFF_FILES = build.py
 PRETTIER_FILES = "*.md" "*.json"
+STYLUA_FILES = neovim
 REUSE_FILES = build.py Makefile terminal-profile.swift \
 	neovim/colors/granite.lua neovim/lua/granite/init.lua
 
@@ -55,6 +59,13 @@ lint: FORCE
 			printf 'type checking Python files failed\n'; \
 			exit 1; \
 		fi; \
+		"$(UVX)" --from='$(STYLUA_PACKAGE)@v$(STYLUA_VERSION)' "$(STYLUA)" \
+			--check $(STYLUA_FILES); \
+		status=$$?; \
+		if [ "$${status}" -ne 0 ]; then \
+			printf "checking Lua files' formatting failed\n"; \
+			exit 1; \
+		fi; \
 		"$(UVX)" --from='$(REUSE_PACKAGE)@$(REUSE_VERSION)' "$(REUSE)" lint; \
 	else \
 		printf 'command "%s" not found\n' "$(UVX)" >&2; \
@@ -69,6 +80,8 @@ format: FORCE
 	@if command -v "$(UVX)" >/dev/null 2>&1; then \
 		"$(UVX)" --from='$(RUFF_PACKAGE)@$(RUFF_VERSION)' "$(RUFF)" format \
 			$(RUFF_FILES); \
+		"$(UVX)" --from='$(STYLUA_PACKAGE)@v$(STYLUA_VERSION)' "$(STYLUA)" \
+			$(STYLUA_FILES); \
 		"$(UVX)" --from='$(REUSE_PACKAGE)@$(REUSE_VERSION)' \
 			"$(REUSE)" annotate \
 			-c "Antti Kivi <antti@anttikivi.com>" \
