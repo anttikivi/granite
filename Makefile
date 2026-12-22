@@ -19,7 +19,7 @@ REUSE = reuse
 
 AUTOPEP8_VERSION = 2.3.2
 RUFF_VERSION = 0.16.8
-PRETTIER_VERSION = 3.9.6
+PRETTIER_VERSION = 3.10.3
 REUSE_VERSION = 6.2.0
 
 AUTOPEP8_FILES = build.py
@@ -28,15 +28,12 @@ PRETTIER_FILES = "*.md" "*.json"
 REUSE_FILES = build.py Makefile
 
 AUTOPEP8_OPTIONS = --aggressive --aggressive
-PRETTIER_OPTIONS = --tab-width 4
 
 all: build
 
 lint: FORCE
 	@if command -v "$(NPX)" >/dev/null 2>&1; then \
-		"$(NPX)" -- $(PRETTIER)@$(PRETTIER_VERSION) $(PRETTIER_FILES) \
-			--check \
-			$(PRETTIER_OPTIONS); \
+		"$(NPX)" -- $(PRETTIER)@$(PRETTIER_VERSION) $(PRETTIER_FILES) --check; \
 	else \
 		printf 'command "%s" not found\n' "$(NPX)" >&2; \
 	fi
@@ -63,9 +60,7 @@ lint: FORCE
 
 format: FORCE
 	@if command -v "$(NPX)" >/dev/null 2>&1; then \
-		"$(NPX)" -- $(PRETTIER)@$(PRETTIER_VERSION) $(PRETTIER_FILES) \
-			--write \
-			$(PRETTIER_OPTIONS); \
+		"$(NPX)" -- $(PRETTIER)@$(PRETTIER_VERSION) $(PRETTIER_FILES) --write; \
 	else \
 		printf 'command "%s" not found\n' "$(NPX)" >&2; \
 	fi
