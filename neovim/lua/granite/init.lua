@@ -39,8 +39,7 @@ function M.load(variant)
     end
 
     local highlights = require("granite.highlights")
-    -- There might not be a variant for the current background.
-    local name = highlights[vim.o.background] and vim.o.background or "dark"
+    local name = vim.o.background
     local colors = M.colors[name]
     local groups = highlights[name].groups(colors)
 

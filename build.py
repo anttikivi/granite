@@ -759,7 +759,12 @@ def vim_indexed_color(
 
     if override.min_lightness_gap is not None:
         background = palette[override.background]["oklch"]
-        lightness = max(lightness, background.l + override.min_lightness_gap)
+        # Move away from the background: lighter in dark variants and darker in
+        # light variants.
+        if source.l >= background.l:
+            lightness = max(lightness, background.l + override.min_lightness_gap)
+        else:
+            lightness = min(lightness, background.l - override.min_lightness_gap)
 
     adjusted = OKLCH(
         min(1.0, max(0.0, lightness)),
@@ -773,89 +778,125 @@ def vim_indexed_color(
     return str(nearest_indexed256(rgb_to_oklab(rgb)))
 
 
+def vim_highlights(
+    palette: Mapping[str, Color],
+    groups: Mapping[str, Highlight],
+    overrides: Mapping[str, CtermOverride],
+) -> list[str]:
+    """Format the highlight groups of one variant as Vim script lines."""
+    unknown_groups = set(overrides) - set(groups)
+    if unknown_groups:
+        raise ValueError(f"unknown highlight overrides: {unknown_groups}")
+
+    lines: list[str] = []
+
+    for group, hl in groups.items():
+        if hl.link is not None:
+            lines.append(f"highlight! link {group} {hl.link}")
+        else:
+            override = overrides.get(group, CtermOverride())
+
+            attrs = ",".join(hl.attrs) or "NONE"
+            ctermfg = vim_indexed_color(palette, hl.fg, override.fg)
+            ctermbg = vim_indexed_color(palette, hl.bg, override.bg)
+            guifg = palette[hl.fg]["hex"] if hl.fg else "NONE"
+            guibg = palette[hl.bg]["hex"] if hl.bg else "NONE"
+
+            line = [
+                "highlight",
+                group,
+                f"term={attrs}",
+                f"cterm={attrs}",
+                f"gui={attrs}",
+                f"ctermfg={ctermfg}",
+                f"ctermbg={ctermbg}",
+                f"guifg={guifg}",
+                f"guibg={guibg}",
+            ]
+            lines.append(" ".join(line))
+
+    lines.append("")
+    lines.append("if !empty($STY)")
+    for group, hl in groups.items():
+        if hl.link is None and "italic" in hl.attrs:
+            attrs = ",".join(attr for attr in hl.attrs if attr != "italic") or "NONE"
+            lines.append(f"  highlight {group} term={attrs} cterm={attrs}")
+    lines.append("endif")
+
+    lines.append("")
+    lines.append("if s:transparent")
+
+    for group, hl in groups.items():
+        if hl.inherit_bg:
+            lines.append(f"  highlight {group} ctermbg=NONE guibg=NONE")
+
+    lines.append("endif")
+
+    return lines
+
+
+def vim_color_scheme(
+    src: Source, variant: str | None, highlights: Sequence[str]
+) -> str:
+    """
+    Format a complete Vim color scheme. The variant is `None` for the color
+    scheme that follows 'background'.
+    """
+    lines: list[str] = []
+    lines.append('" This is a generated file. Do not edit manually.')
+    lines.append("")
+    lines.append(f"let s:transparent = get(g:, '{src.name}_transparent', 0)")
+    lines.append("")
+    if variant is not None:
+        # TODO: More sophistication might be required if there are more
+        # variants.
+        lines.append(f"set background={variant}")
+        lines.append("")
+    lines.append("highlight clear")
+    lines.append("")
+    lines.append("if exists('syntax_on')")
+    lines.append("  syntax reset")
+    lines.append("endif")
+    lines.append("")
+    name = src.name if variant is None else f"{src.name}-{variant}"
+    lines.append(f"let g:colors_name = '{name}'")
+    lines.append("")
+    lines.extend(highlights)
+    lines.append("")
+    lines.append("unlet s:transparent")
+
+    return "\n".join(lines) + "\n"
+
+
 def write_vim(
     path: Path,
     src: Source,
     palettes: Mapping[str, Mapping[str, Color]],
     highlight_groups: Mapping[str, Mapping[str, Highlight]],
 ) -> None:
+    # The color scheme that follows 'background' must not set the option itself.
+    # Otherwise, Vim no longer updates it to match the terminal.
+    adaptive: list[str] = []
+
     for variant, palette in palettes.items():
-        groups = highlight_groups[variant]
-
-        overrides = src.cterm_overrides[variant]
-
-        unknown_groups = set(overrides) - set(groups)
-        if unknown_groups:
-            raise ValueError(f"unknown highlight overrides: {unknown_groups}")
-
-        lines: list[str] = []
-        lines.append('" This is a generated file. Do not edit manually.')
-        lines.append("")
-        lines.append(f"let s:transparent = get(g:, '{src.name}_transparent', 0)")
-        lines.append("")
-        # TODO: More sophistication might be required if there are more
-        # variants.
-        lines.append(f"set background={variant}")
-        lines.append("")
-        lines.append("highlight clear")
-        lines.append("")
-        lines.append("if exists('syntax_on')")
-        lines.append("  syntax reset")
-        lines.append("endif")
-        lines.append("")
-        lines.append(f"let g:colors_name = '{src.name}-{variant}'")
-        lines.append("")
-
-        for group, hl in groups.items():
-            if hl.link is not None:
-                lines.append(f"highlight! link {group} {hl.link}")
-            else:
-                override = overrides.get(group, CtermOverride())
-
-                attrs = ",".join(hl.attrs) or "NONE"
-                ctermfg = vim_indexed_color(palette, hl.fg, override.fg)
-                ctermbg = vim_indexed_color(palette, hl.bg, override.bg)
-                guifg = palette[hl.fg]["hex"] if hl.fg else "NONE"
-                guibg = palette[hl.bg]["hex"] if hl.bg else "NONE"
-
-                line = [
-                    "highlight",
-                    group,
-                    f"term={attrs}",
-                    f"cterm={attrs}",
-                    f"gui={attrs}",
-                    f"ctermfg={ctermfg}",
-                    f"ctermbg={ctermbg}",
-                    f"guifg={guifg}",
-                    f"guibg={guibg}",
-                ]
-                lines.append(" ".join(line))
-
-        lines.append("")
-        lines.append("if !empty($STY)")
-        for group, hl in groups.items():
-            if hl.link is None and "italic" in hl.attrs:
-                attrs = (
-                    ",".join(attr for attr in hl.attrs if attr != "italic") or "NONE"
-                )
-                lines.append(f"  highlight {group} term={attrs} cterm={attrs}")
-        lines.append("endif")
-
-        lines.append("")
-        lines.append("if s:transparent")
-
-        for group, hl in groups.items():
-            if hl.inherit_bg:
-                lines.append(f"  highlight {group} ctermbg=NONE guibg=NONE")
-
-        lines.append("endif")
-        lines.append("")
-        lines.append("unlet s:transparent")
+        highlights = vim_highlights(
+            palette, highlight_groups[variant], src.cterm_overrides[variant]
+        )
 
         write_output(
             path / "colors" / f"{src.name}-{variant}.vim",
-            "\n".join(lines) + "\n",
+            vim_color_scheme(src, variant, highlights),
         )
+
+        keyword = "elseif" if adaptive else "if"
+        adaptive.append(f"{keyword} &background ==# '{variant}'")
+        adaptive.extend(f"  {line}" if line else "" for line in highlights)
+
+    adaptive.append("endif")
+
+    write_output(
+        path / "colors" / f"{src.name}.vim", vim_color_scheme(src, None, adaptive)
+    )
 
 
 def neovim_highlight(
