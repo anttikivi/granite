@@ -13,10 +13,7 @@ local function check(scheme, variant)
 
     local expected = require("granite").colors[variant].bg
     local actual = vim.api.nvim_get_hl(0, { name = "Normal" }).bg
-    assert(
-        actual and ("#%06x"):format(actual) == expected,
-        scheme .. " has wrong colors for " .. variant
-    )
+    assert(actual and ("#%06x"):format(actual) == expected, scheme .. " has wrong colors for " .. variant)
 end
 
 check("granite-dark", "dark")
