@@ -4,6 +4,7 @@
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
 
+import argparse
 import json
 import math
 import shutil
@@ -15,6 +16,7 @@ from typing import NamedTuple, TypedDict, cast
 SOURCE_FILE = "palette.json"
 OUTPUT_DIR = "out"
 NEOVIM_DIR = "neovim"
+LICENSE_FILE = "LICENSE"
 
 ANSI_NAMES = (
     "black",
@@ -935,7 +937,10 @@ def write_neovim(
     Write the Neovim plugin: the hand-written runtime is copied as is, and the
     colors and the highlight groups are generated next to it.
     """
-    _ = shutil.copytree(NEOVIM_DIR, path, dirs_exist_ok=True)
+    if path.exists():
+        shutil.rmtree(path)
+    _ = shutil.copytree(NEOVIM_DIR, path)
+    _ = shutil.copy(LICENSE_FILE, path)
 
     header = "-- This is a generated file. Do not edit manually."
     colors = [header, "", f"---@class {src.name}.Colors"]
@@ -980,7 +985,7 @@ def write_neovim(
     write_output(lua_dir / "highlights.lua", "\n".join(highlights) + "\n")
 
 
-def build(src: Source) -> None:
+def build(src: Source, *, neovim_only: bool) -> None:
     print(src)
 
     palettes: dict[str, dict[str, Color]] = {}
@@ -998,6 +1003,16 @@ def build(src: Source) -> None:
     print(palettes)
 
     out_dir = Path(OUTPUT_DIR)
+    write_neovim(
+        out_dir / "neovim",
+        src,
+        palettes,
+        {variant: neovim_highlights() for variant in src.variants},
+    )
+
+    if neovim_only:
+        return
+
     for variant, palette in palettes.items():
         name = f"{src.name}-{variant}"
         alacritty = export_alacritty(palette, src.terminal)
@@ -1012,17 +1027,22 @@ def build(src: Source) -> None:
         )
 
     write_vim(out_dir / "vim", src, palettes, highlight_groups)
-    write_neovim(
-        out_dir / "neovim",
-        src,
-        palettes,
-        {variant: neovim_highlights() for variant in src.variants},
-    )
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description="Build the Granite themes.")
+    _ = parser.add_argument(
+        "--neovim-only",
+        action="store_true",
+        help="build only the Neovim plugin, which doesn't require macOS",
+    )
+    args = parser.parse_args()
+
     data = Path(SOURCE_FILE).read_text(encoding="utf-8")
-    build(parse_source(cast("object", json.loads(data))))
+    build(
+        parse_source(cast("object", json.loads(data))),
+        neovim_only=cast("bool", args.neovim_only),
+    )
 
 
 if __name__ == "__main__":

@@ -25,10 +25,11 @@ REUSE_VERSION = 6.3.0
 STYLUA_VERSION = 2.7.0
 
 RUFF_FILES = build.py
-PRETTIER_FILES = "*.md" "*.json"
-STYLUA_FILES = neovim
+PRETTIER_FILES = "*.md" "*.json" "neovim/*.md"
+STYLUA_FILES = neovim neovim-test.lua
 REUSE_FILES = build.py Makefile terminal-profile.swift \
-	neovim/colors/granite.lua neovim/lua/granite/init.lua
+	neovim/colors/granite.lua neovim/lua/granite/init.lua \
+	neovim-test.lua publish-neovim.sh .github/workflows/neovim.yml
 
 all: build
 

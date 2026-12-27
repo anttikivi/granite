@@ -1,0 +1,56 @@
+# SPDX-FileCopyrightText: © 2026 Antti Kivi <antti@anttikivi.com>
+#
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+name: neovim
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - "v*"
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+
+permissions:
+  contents: read
+
+env:
+  NEOVIM_VERSION: v0.13.0
+
+jobs:
+  neovim:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          # Use the latest commit of the branch so that running an old workflow
+          # again doesn't publish an old version.
+          ref: ${{ github.ref }}
+          persist-credentials: false
+      - name: Build
+        run: python3 build.py --neovim-only
+      - name: Test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$NEOVIM_VERSION" --repo neovim/neovim \
+            --pattern nvim-linux-x86_64.tar.gz --dir "$RUNNER_TEMP"
+          tar -xzf "$RUNNER_TEMP/nvim-linux-x86_64.tar.gz" -C "$RUNNER_TEMP"
+          "$RUNNER_TEMP/nvim-linux-x86_64/bin/nvim" --clean -l neovim-test.lua
+      - name: Publish
+        if: github.event_name == 'push'
+        env:
+          DEPLOY_KEY: ${{ secrets.GRANITE_NVIM_DEPLOY_KEY }}
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+        run: |
+          umask 077
+          printf '%s\n' "$DEPLOY_KEY" > "$RUNNER_TEMP/deploy-key"
+          gh api meta --jq '.ssh_keys[] | "github.com " + .' \
+            > "$RUNNER_TEMP/known-hosts"
+          export GIT_SSH_COMMAND="ssh -i $RUNNER_TEMP/deploy-key -o IdentitiesOnly=yes -o UserKnownHostsFile=$RUNNER_TEMP/known-hosts"
+          ./publish-neovim.sh git@github.com:anttikivi/granite.nvim.git "$TAG"
