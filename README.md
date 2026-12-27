@@ -36,52 +36,24 @@ appearance by itself, so changing between them requires an external tool.
 
 ## Neovim
 
-`out/neovim` is a complete Neovim plugin. Add it to the runtime path and set the
-color scheme:
+Install [`anttikivi/granite.nvim`](https://github.com/anttikivi/granite.nvim)
+with your plugin manager. See its [README](neovim/README.md) for the
+instructions and the configuration options.
+
+That repository is generated from this one: every change to `main` is built and
+pushed there by [a workflow](.github/workflows/neovim.yml), and pushing a tag
+that starts with `v` tags the same build there. Don't make changes in it
+directly.
+
+To try out local changes, build the plugin and add it to the runtime path:
+
+```sh
+python3 build.py --neovim-only
+```
 
 ```lua
 vim.opt.rtp:prepend("~/path/to/granite/out/neovim")
 vim.cmd.colorscheme("granite")
-```
-
-There are two kinds of color schemes:
-
-- `granite` follows the value of `background`.
-- `granite-dark` and `granite-light` always use the given variant and set
-  `background` to match.
-
-Use `granite` to follow the system appearance. Neovim updates `background` when
-the terminal reports that its colors have changed, as long as you don't set the
-option yourself. If your terminal doesn't do that, use a plugin that sets
-`background` instead.
-
-### Configuration
-
-Calling `setup` is only needed for changing the default options. Call it before
-setting the color scheme.
-
-```lua
-require("granite").setup({
-    -- Leave out the background color to use the background of the terminal.
-    transparent = false,
-
-    -- Highlight groups to add or replace, either as a table or as a function
-    -- that receives the colors of the current variant.
-    highlights = function(colors)
-        return {
-            Comment = { fg = colors.gray, italic = true },
-        }
-    end,
-})
-```
-
-The groups in `highlights` take the same values as `vim.api.nvim_set_hl()` and
-replace the whole definition of the group instead of being merged with it.
-
-The palette is also available as hex color codes:
-
-```lua
-local colors = require("granite").colors[vim.o.background]
 ```
 
 ## Vim

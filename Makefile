@@ -22,9 +22,10 @@ PRETTIER_VERSION = 3.10.3
 REUSE_VERSION = 6.3.0
 
 RUFF_FILES = build.py
-PRETTIER_FILES = "*.md" "*.json"
+PRETTIER_FILES = "*.md" "*.json" "neovim/*.md"
 REUSE_FILES = build.py Makefile terminal-profile.swift \
-	neovim/colors/granite.lua neovim/lua/granite/init.lua
+	neovim/colors/granite.lua neovim/lua/granite/init.lua \
+	neovim-test.lua publish-neovim.sh .github/workflows/neovim.yml
 
 all: build
 
