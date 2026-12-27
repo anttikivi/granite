@@ -937,7 +937,9 @@ def write_neovim(
     Write the Neovim plugin: the hand-written runtime is copied as is, and the
     colors and the highlight groups are generated next to it.
     """
-    _ = shutil.copytree(NEOVIM_DIR, path, dirs_exist_ok=True)
+    if path.exists():
+        shutil.rmtree(path)
+    _ = shutil.copytree(NEOVIM_DIR, path)
     _ = shutil.copy(LICENSE_FILE, path)
 
     header = "-- This is a generated file. Do not edit manually."

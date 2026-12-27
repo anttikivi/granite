@@ -40,6 +40,13 @@ cp -R "${root}/out/neovim/." .
 git add --all --force .
 tree=$(git write-tree)
 
+# The tag may have a commit of its own that isn't in the history of main.
+if [ -n "${tag}" ] &&
+	[ "$(git rev-parse --quiet --verify "refs/tags/${tag}^{tree}")" = "${tree}" ]; then
+	echo "the tag ${tag} is already published"
+	exit 0
+fi
+
 commit=
 if git rev-parse --quiet --verify HEAD >/dev/null; then
 	if [ -n "${tag}" ]; then
